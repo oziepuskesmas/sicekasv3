@@ -13858,6 +13858,18 @@ document.addEventListener('DOMContentLoaded', () => {
       const rows = await CloudflareDB.fetchSppdUsage(targetMonth, targetYear, true);
       if (countBadge) countBadge.textContent = `${rows.length} SPPD`;
 
+      const statSppdEl = document.getElementById('berandaStatSppdCount');
+      const statPeopleEl = document.getElementById('berandaStatSppdPeopleCount');
+      if (statSppdEl) statSppdEl.textContent = `${rows.length} SPPD`;
+      if (statPeopleEl) {
+        const uniq = new Set();
+        rows.forEach(r => {
+          const list = Array.isArray(r.orang_list) && r.orang_list.length > 0 ? r.orang_list : [r.pegawai_nama];
+          list.filter(Boolean).forEach(n => uniq.add(String(n).trim().toLowerCase()));
+        });
+        statPeopleEl.textContent = `${uniq.size} Orang`;
+      }
+
       let displayed = rows;
       const q = this.berandaSppdSearch || '';
       if (q) {
@@ -13894,7 +13906,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
       const escapeHtml = (s) => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
-      const rowsHtml = displayed.map((r, idx) => {
+      const rowsHtml = displayed.map((r) => {
         const tglText = r.tgl_kembali && r.tgl_kembali !== r.tgl_berangkat
           ? `${formatShortIndo(r.tgl_berangkat)} – ${formatShortIndo(r.tgl_kembali)}`
           : formatShortIndo(r.tgl_berangkat);
@@ -13905,31 +13917,30 @@ document.addEventListener('DOMContentLoaded', () => {
 
         const orangBadges = orangList.map((nama, i) => {
           const isMain = i === 0;
-          const badgeStyle = isMain
-            ? 'background: rgba(20, 184, 166, 0.16); border: 1px solid rgba(20, 184, 166, 0.35); color: #5eead4;'
-            : 'background: rgba(56, 189, 248, 0.12); border: 1px solid rgba(56, 189, 248, 0.3); color: #bae6fd;';
-          return `<span style="display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 600; ${badgeStyle}">${isMain ? '👤' : '👥'} ${escapeHtml(nama)}</span>`;
-        }).join(' ');
+          return `<span class="sppd-person-pill ${isMain ? 'is-main' : 'is-follower'}">${isMain ? '👤' : '👥'} ${escapeHtml(nama)}</span>`;
+        }).join('');
 
         const pembuatLabel = r.pembuat_nama || r.pembuat_username || 'Petugas';
         const pembuatUser = r.pembuat_username ? ` (@${r.pembuat_username})` : '';
 
         return `
           <tr>
-            <td style="white-space: nowrap; font-weight: 600; color: #f8fafc; font-size: 12.5px;">
-              <div>📅 ${escapeHtml(tglText)}</div>
-              <div style="font-size: 11px; color: #94a3b8; font-weight: 400; margin-top: 2px;">${escapeHtml(r.no_surat || '-')}</div>
+            <td>
+              <div class="sppd-cell-date">📅 ${escapeHtml(tglText)}</div>
+              <div class="sppd-cell-nosurat">${escapeHtml(r.no_surat || 'Belum ada nomor surat')}</div>
             </td>
-            <td style="min-width: 200px;">
-              <div style="font-weight: 600; color: #ffffff; font-size: 13px;">${escapeHtml(r.maksud_kegiatan || '-')}</div>
-              ${r.tempat_tujuan ? `<div style="font-size: 11.5px; color: #94a3b8; margin-top: 2px;">📍 ${escapeHtml(r.tempat_tujuan)}</div>` : ''}
+            <td>
+              <div class="sppd-cell-kegiatan">${escapeHtml(r.maksud_kegiatan || '-')}</div>
+              ${r.tempat_tujuan ? `<div class="sppd-cell-tujuan">📍 ${escapeHtml(r.tempat_tujuan)}</div>` : ''}
             </td>
-            <td style="min-width: 220px;">
-              <div style="display: flex; flex-wrap: wrap; gap: 5px;">${orangBadges}</div>
+            <td>
+              <div class="sppd-people-wrap">${orangBadges}</div>
             </td>
-            <td style="white-space: nowrap;">
-              <span style="display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; border-radius: 8px; background: rgba(255, 209, 102, 0.12); border: 1px solid rgba(255, 209, 102, 0.3); color: #ffd166; font-size: 12px; font-weight: 600;">
-                ✍️ ${escapeHtml(pembuatLabel)}<span style="opacity: 0.75; font-weight: 400;">${escapeHtml(pembuatUser)}</span>
+            <td>
+              <span class="sppd-creator-pill">
+                <span>✍️</span>
+                <span>${escapeHtml(pembuatLabel)}</span>
+                ${pembuatUser ? `<span class="sppd-creator-user">${escapeHtml(pembuatUser)}</span>` : ''}
               </span>
             </td>
           </tr>
@@ -13937,8 +13948,8 @@ document.addEventListener('DOMContentLoaded', () => {
       }).join('');
 
       container.innerHTML = `
-        <div style="overflow-x: auto;">
-          <table class="data-table" style="width: 100%; border-collapse: collapse;">
+        <div class="beranda-sppd-table-scroll">
+          <table class="beranda-sppd-table">
             <thead>
               <tr>
                 <th>Tanggal &amp; No. Surat</th>
