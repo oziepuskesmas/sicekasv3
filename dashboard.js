@@ -18929,9 +18929,6 @@ document.addEventListener('DOMContentLoaded', () => {
       const tglSelesai = document.getElementById('cutiInputTglSelesai')?.value || tglMulai;
       const jumlahHari = Math.max(1, parseInt(document.getElementById('cutiInputJumlahHari')?.value || '1', 10));
       const alasan = (document.getElementById('cutiInputAlasan')?.value || '').trim();
-      const alamat = (document.getElementById('cutiInputAlamat')?.value || '').trim();
-      const noHp = (document.getElementById('cutiInputNoHp')?.value || '').trim();
-      const lampiran = (document.getElementById('cutiInputLampiran')?.value || '').trim();
 
       if (!tglMulai || !tglSelesai || tglSelesai < tglMulai) {
         showToast('Tanggal mulai dan selesai cuti wajib diisi dengan benar.', 'error');
@@ -18952,9 +18949,9 @@ document.addEventListener('DOMContentLoaded', () => {
         jumlah_hari: jumlahHari,
         tahun: parseInt(tglMulai.slice(0, 4), 10) || this.selectedYear,
         alasan,
-        alamat_selama_cuti: alamat,
-        no_hp: noHp,
-        lampiran_url: lampiran
+        alamat_selama_cuti: '',
+        no_hp: '',
+        lampiran_url: ''
       };
 
       const res = await CloudflareDB.saveCutiRequest(payload);
@@ -18999,9 +18996,7 @@ document.addEventListener('DOMContentLoaded', () => {
       }
 
       const alasanEl = document.getElementById('cutiInputAlasan');
-      const lampEl = document.getElementById('cutiInputLampiran');
       if (alasanEl) alasanEl.value = '';
-      if (lampEl) lampEl.value = '';
       this.selectedYear = payload.tahun;
       const yrSel = document.getElementById('cutiSelectYear');
       if (yrSel && Array.from(yrSel.options).some(o => Number(o.value) === payload.tahun)) yrSel.value = String(payload.tahun);
@@ -19313,7 +19308,7 @@ document.addEventListener('DOMContentLoaded', () => {
     <tr><td style="width:32%;">Jenis Cuti</td><td><strong>${escapeHtmlHelper(r.jenis_cuti)}</strong></td></tr>
     <tr><td>Tanggal Cuti</td><td>${escapeHtmlHelper(r.tanggal_mulai)} s/d ${escapeHtmlHelper(r.tanggal_selesai)} (${r.jumlah_hari} hari kerja)</td></tr>
     <tr><td>Alasan Cuti</td><td>${escapeHtmlHelper(r.alasan || '-')}</td></tr>
-    <tr><td>Alamat Selama Cuti</td><td>${escapeHtmlHelper(r.alamat_selama_cuti || '-')} ${r.no_hp ? `(Telp: ${escapeHtmlHelper(r.no_hp)})` : ''}</td></tr>
+    ${(r.alamat_selama_cuti || r.no_hp) ? `<tr><td>Alamat Selama Cuti</td><td>${escapeHtmlHelper(r.alamat_selama_cuti || '-')} ${r.no_hp ? `(Telp: ${escapeHtmlHelper(r.no_hp)})` : ''}</td></tr>` : ''}
     ${r.lampiran_url ? `<tr><td>Keterangan / Surat Dokter</td><td>${escapeHtmlHelper(r.lampiran_url)}</td></tr>` : ''}
   </table>
   <table>
