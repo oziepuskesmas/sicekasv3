@@ -19947,6 +19947,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const SicekasNotificationController = {
     items: [],
     isOpen: false,
+    activeTab: 'all',
 
     getReadStorageKey() {
       const actor = getSppdActorContext();
@@ -20084,16 +20085,28 @@ document.addEventListener('DOMContentLoaded', () => {
       }
 
       if (!listEl) return;
-      if (!this.items.length) {
-        listEl.innerHTML = `<div class="notif-empty-state">Belum ada notifikasi SPPD atau ACC Cuti untuk akun Anda.</div>`;
+
+      let filtered = this.items;
+      if (this.activeTab === 'sppd') {
+        filtered = this.items.filter(i => i.type === 'sppd');
+      } else if (this.activeTab === 'cuti') {
+        filtered = this.items.filter(i => i.type !== 'sppd');
+      }
+
+      if (!filtered.length) {
+        const emptyMsg = this.activeTab === 'sppd'
+          ? 'Belum ada notifikasi penggunaan nama Anda di SPPD.'
+          : (this.activeTab === 'cuti' ? 'Belum ada notifikasi status ACC Cuti.' : 'Belum ada notifikasi SPPD atau ACC Cuti untuk akun Anda.');
+        listEl.innerHTML = `<div class="notif-empty-state">${emptyMsg}</div>`;
         return;
       }
 
       const esc = (s) => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-      listEl.innerHTML = this.items.map(item => {
+      listEl.innerHTML = filtered.map(item => {
         const isUnread = !readSet.has(item.id);
+        const typeClass = `type-${item.type || 'sppd'}`;
         return `
-          <button type="button" class="notif-item ${isUnread ? 'is-unread' : ''}" data-notif-id="${esc(item.id)}">
+          <button type="button" class="notif-item ${typeClass} ${isUnread ? 'is-unread' : ''}" data-notif-id="${esc(item.id)}">
             <span class="notif-item-icon">${item.icon}</span>
             <span class="notif-item-content">
               <span class="notif-item-title">${esc(item.title)}</span>
@@ -20170,6 +20183,15 @@ document.addEventListener('DOMContentLoaded', () => {
           this.render();
         });
       }
+
+      document.querySelectorAll('#notifFilterTabs .notif-tab-btn').forEach(tabBtn => {
+        tabBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          this.activeTab = tabBtn.getAttribute('data-notif-tab') || 'all';
+          document.querySelectorAll('#notifFilterTabs .notif-tab-btn').forEach(b => b.classList.toggle('active', b === tabBtn));
+          this.render();
+        });
+      });
 
       document.addEventListener('click', (e) => {
         if (this.isOpen && wrapper && !wrapper.contains(e.target)) {

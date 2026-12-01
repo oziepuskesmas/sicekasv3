@@ -74,7 +74,7 @@
       }
     })();
   </script>
-  <link rel="stylesheet" href="dashboard.css?v=119">
+  <link rel="stylesheet" href="dashboard.css?v=120">
 </head>
 <body>
   <!-- Ambient Atmospheric Light Glows -->
@@ -487,7 +487,12 @@
                   <span class="notif-popover-title">Notifikasi</span>
                   <span class="notif-count-pill" id="notifUnreadBadge">0 Baru</span>
                 </div>
-                <button type="button" class="notif-mark-read-btn" id="btnMarkAllNotifRead">Tandai dibaca</button>
+                <button type="button" class="notif-mark-read-btn" id="btnMarkAllNotifRead">Tandai semua dibaca</button>
+              </div>
+              <div class="notif-filter-tabs" id="notifFilterTabs">
+                <button type="button" class="notif-tab-btn active" data-notif-tab="all">Semua</button>
+                <button type="button" class="notif-tab-btn" data-notif-tab="sppd">SPPD</button>
+                <button type="button" class="notif-tab-btn" data-notif-tab="cuti">Cuti</button>
               </div>
               <div class="notif-popover-body" id="notifListContainer">
                 <div class="notif-empty-state">Memuat notifikasi...</div>
@@ -5456,6 +5461,6 @@
   </div>
 
   <script src="sppd_assets.js"></script>
-  <script src="dashboard.js?v=131"></script>
+  <script src="dashboard.js?v=132"></script>
 </body>
 </html>
