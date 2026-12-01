@@ -8379,8 +8379,15 @@ document.addEventListener('DOMContentLoaded', () => {
     hideTableBorders: false,
     hideBarcode: false,
     hideKop: false,
+    inlineEditMode: false,
     fontColor: '#000000',
     fontFamily: 'arial'
+  };
+
+  const getSppdFontStack = (fontKey) => {
+    if (fontKey === 'times') return '"Times New Roman", Times, Georgia, serif';
+    if (fontKey === 'calibri') return 'Calibri, "Segoe UI", Arial, sans-serif';
+    return 'Arial, Helvetica, sans-serif';
   };
 
   const loadSppdCustomSettings = () => {
@@ -8398,21 +8405,71 @@ document.addEventListener('DOMContentLoaded', () => {
     } catch (e) {}
   };
 
+  const setSppdInlineEditMode = (enabled) => {
+    const sheets = [
+      document.getElementById('sppdSheetDepan'),
+      document.getElementById('sppdSheetBelakang')
+    ].filter(Boolean);
+
+    const isLeafTextEl = (el) => {
+      if (!el || !el.tagName) return false;
+      const tag = el.tagName.toUpperCase();
+      if (!['TD', 'TH', 'P', 'DIV', 'SPAN'].includes(tag)) return false;
+      if (el.classList.contains('sppd-barcode-img') || el.classList.contains('sppd-kop-logo') || el.classList.contains('sppd-sig-barcode-wrap') || el.classList.contains('sppd-title-divider') || el.classList.contains('sppd-kop-divider')) return false;
+      if (el.querySelector('table, tbody, tr, td, p, div, img')) return false;
+      return true;
+    };
+
+    sheets.forEach((sheet) => {
+      sheet.classList.toggle('sppd-inline-editing', !!enabled);
+      sheet.querySelectorAll('img, .sppd-barcode-img, .sppd-kop-logo').forEach((img) => {
+        img.setAttribute('contenteditable', 'false');
+      });
+
+      if (enabled) {
+        sheet.querySelectorAll('td, th, p, div, span').forEach((el) => {
+          if (isLeafTextEl(el)) {
+            el.setAttribute('contenteditable', 'true');
+            el.setAttribute('spellcheck', 'false');
+            el.setAttribute('data-sppd-inline-editable', 'true');
+          }
+        });
+      } else {
+        sheet.querySelectorAll('[data-sppd-inline-editable="true"]').forEach((el) => {
+          if (!el.classList.contains('lpt-editable-field')) {
+            el.removeAttribute('contenteditable');
+          }
+          el.removeAttribute('spellcheck');
+          el.removeAttribute('data-sppd-inline-editable');
+        });
+      }
+    });
+
+    const tEdit = document.getElementById('toggleSppdInlineEdit');
+    const sEdit = document.getElementById('statusSppdInlineEdit');
+    if (tEdit) tEdit.checked = !!enabled;
+    if (sEdit) sEdit.textContent = enabled ? 'Aktif' : 'Mati';
+  };
+
   const applySppdCustomSettingsToDOM = () => {
     const docSheets = document.querySelectorAll('.sppd-doc-sheet-exact');
+    const fontStack = getSppdFontStack(sppdCustomSettings.fontFamily);
     docSheets.forEach(sheet => {
       // 1. Hide Borders
       sheet.classList.toggle('sppd-hide-borders', !!sppdCustomSettings.hideTableBorders);
-      // 2. Hide Barcode
+      // 2. Hide Barcode (preserve table layout & text positions)
       sheet.classList.toggle('sppd-hide-barcode', !!sppdCustomSettings.hideBarcode);
       // 3. Hide Kop
       sheet.classList.toggle('sppd-hide-kop', !!sppdCustomSettings.hideKop);
-      // 4. Font Color
+      // 4. Font Color & Font Family CSS variables
       sheet.style.setProperty('--sppd-doc-font-color', sppdCustomSettings.fontColor || '#000000');
-      // 5. Font Family
+      sheet.style.setProperty('--sppd-doc-font-family', fontStack);
+      // 5. Font Family classes
       sheet.classList.toggle('sppd-font-times', sppdCustomSettings.fontFamily === 'times');
       sheet.classList.toggle('sppd-font-calibri', sppdCustomSettings.fontFamily === 'calibri');
     });
+
+    setSppdInlineEditMode(!!sppdCustomSettings.inlineEditMode);
 
     // Update UI Toolbar elements
     const tBorders = document.getElementById('toggleHideTableBorders');
@@ -8448,6 +8505,187 @@ document.addEventListener('DOMContentLoaded', () => {
     if (fontSelect) fontSelect.value = sppdCustomSettings.fontFamily || 'arial';
   };
 
+  let savedSppdSelectionRange = null;
+
+  const isSelectionInsideSppdSheet = (range) => {
+    if (!range || range.collapsed) return null;
+    const node = range.commonAncestorContainer;
+    const el = node.nodeType === Node.TEXT_NODE ? node.parentElement : node;
+    if (!el || typeof el.closest !== 'function') return null;
+    return el.closest('.sppd-doc-sheet-exact');
+  };
+
+  const updateWordFloatingToolbar = () => {
+    const floatBar = document.getElementById('sppdWordFloatingBar');
+    if (!floatBar) return;
+    const sel = window.getSelection();
+    if (!sel || sel.rangeCount === 0 || sel.isCollapsed) {
+      floatBar.classList.remove('is-visible');
+      return;
+    }
+    const range = sel.getRangeAt(0);
+    const sheet = isSelectionInsideSppdSheet(range);
+    if (!sheet || !range.toString().trim()) {
+      floatBar.classList.remove('is-visible');
+      return;
+    }
+    savedSppdSelectionRange = range.cloneRange();
+    const rect = range.getBoundingClientRect();
+    if (!rect || (rect.width === 0 && rect.height === 0)) {
+      floatBar.classList.remove('is-visible');
+      return;
+    }
+    floatBar.classList.add('is-visible');
+    const barW = floatBar.offsetWidth || 300;
+    const barH = floatBar.offsetHeight || 38;
+    const left = Math.min(Math.max(10, rect.left + (rect.width / 2) - (barW / 2)), window.innerWidth - barW - 10);
+    const top = rect.top - barH - 8 >= 10 ? (rect.top - barH - 8) : Math.min(rect.bottom + 8, window.innerHeight - barH - 10);
+    floatBar.style.left = `${left}px`;
+    floatBar.style.top = `${top}px`;
+  };
+
+  const applyWordFormatToSelection = (cmd, val) => {
+    const sel = window.getSelection();
+    let range = (sel && sel.rangeCount > 0 && !sel.isCollapsed) ? sel.getRangeAt(0) : null;
+    if (!range || !isSelectionInsideSppdSheet(range)) {
+      range = savedSppdSelectionRange;
+    }
+    const sheet = isSelectionInsideSppdSheet(range);
+    if (!range || !sheet || range.collapsed) {
+      if (typeof showToast === 'function') {
+        showToast('Blok/sorot dulu tulisan di dokumen SPPD yang ingin diberi warna atau gaya!', 'info');
+      }
+      return;
+    }
+
+    const forbiddenParents = new Set(['TABLE', 'TBODY', 'THEAD', 'TFOOT', 'TR', 'COLGROUP']);
+    const startCont = range.startContainer;
+    const startOff = range.startOffset;
+    const endCont = range.endContainer;
+    const endOff = range.endOffset;
+
+    const rootNode = range.commonAncestorContainer.nodeType === Node.TEXT_NODE
+      ? range.commonAncestorContainer.parentNode
+      : range.commonAncestorContainer;
+
+    const candidateTexts = [];
+    if (rootNode.nodeType === Node.TEXT_NODE) {
+      candidateTexts.push(rootNode);
+    } else {
+      const walker = document.createTreeWalker(rootNode, NodeFilter.SHOW_TEXT, {
+        acceptNode(node) {
+          if (!node.parentNode || forbiddenParents.has(node.parentNode.nodeName)) return NodeFilter.FILTER_REJECT;
+          try {
+            if (!range.intersectsNode(node)) return NodeFilter.FILTER_REJECT;
+          } catch (e) {
+            return NodeFilter.FILTER_REJECT;
+          }
+          return NodeFilter.FILTER_ACCEPT;
+        }
+      });
+      let curr;
+      while ((curr = walker.nextNode())) {
+        candidateTexts.push(curr);
+      }
+    }
+
+    const slicedTargets = [];
+    candidateTexts.forEach((txtNode) => {
+      const len = txtNode.nodeValue ? txtNode.nodeValue.length : 0;
+      if (!len) return;
+      const sOff = (txtNode === startCont) ? startOff : 0;
+      const eOff = (txtNode === endCont) ? endOff : len;
+      if (sOff >= eOff) return;
+      const selectedSlice = txtNode.nodeValue.slice(sOff, eOff);
+      if (candidateTexts.length > 1 && !selectedSlice.trim()) return;
+
+      let targetNode = txtNode;
+      if (eOff < len) {
+        targetNode.splitText(eOff);
+      }
+      if (sOff > 0) {
+        targetNode = targetNode.splitText(sOff);
+      }
+      slicedTargets.push(targetNode);
+    });
+
+    if (slicedTargets.length === 0) return;
+
+    const getOrCreateRichSpan = (txt) => {
+      const p = txt.parentElement;
+      if (p && p.tagName === 'SPAN' && p.hasAttribute('data-sppd-rich') && p.childNodes.length === 1) {
+        return p;
+      }
+      const sp = document.createElement('span');
+      sp.setAttribute('data-sppd-rich', 'true');
+      txt.parentNode.insertBefore(sp, txt);
+      sp.appendChild(txt);
+      return sp;
+    };
+
+    if (cmd === 'bold') {
+      const allBold = slicedTargets.every(t => {
+        const fw = t.parentElement ? getComputedStyle(t.parentElement).fontWeight : '';
+        return fw === '700' || fw === 'bold' || parseInt(fw, 10) >= 600;
+      });
+      slicedTargets.forEach(txt => {
+        const sp = getOrCreateRichSpan(txt);
+        sp.style.fontWeight = allBold ? 'normal' : '700';
+      });
+    } else if (cmd === 'italic') {
+      const allItalic = slicedTargets.every(t => t.parentElement && getComputedStyle(t.parentElement).fontStyle === 'italic');
+      slicedTargets.forEach(txt => {
+        const sp = getOrCreateRichSpan(txt);
+        sp.style.fontStyle = allItalic ? 'normal' : 'italic';
+      });
+    } else if (cmd === 'underline') {
+      const allUnderline = slicedTargets.every(t => {
+        const td = t.parentElement ? getComputedStyle(t.parentElement).textDecorationLine : '';
+        return td && td.includes('underline');
+      });
+      slicedTargets.forEach(txt => {
+        const sp = getOrCreateRichSpan(txt);
+        sp.style.textDecoration = allUnderline ? 'none' : 'underline';
+      });
+    } else if (cmd === 'color') {
+      slicedTargets.forEach(txt => {
+        const sp = getOrCreateRichSpan(txt);
+        sp.setAttribute('data-sppd-color', 'true');
+        sp.style.setProperty('color', val || '#000000', 'important');
+      });
+    } else if (cmd === 'clearColor') {
+      slicedTargets.forEach(txt => {
+        let p = txt.parentElement;
+        while (p && p.closest('.sppd-doc-sheet-exact') && p.tagName === 'SPAN' && (p.hasAttribute('data-sppd-color') || p.hasAttribute('data-sppd-rich'))) {
+          p.removeAttribute('data-sppd-color');
+          p.style.removeProperty('color');
+          p.style.removeProperty('font-weight');
+          p.style.removeProperty('font-style');
+          p.style.removeProperty('text-decoration');
+          const parent = p.parentNode;
+          if (p.hasAttribute('data-sppd-rich') && (!p.getAttribute('style') || !p.getAttribute('style').trim())) {
+            p.replaceWith(...p.childNodes);
+            p = parent && parent.nodeType === Node.ELEMENT_NODE ? parent : null;
+          } else {
+            break;
+          }
+        }
+      });
+    }
+
+    // Re-select transformed slices so user can chain formatting/colors continuously
+    try {
+      const newRange = document.createRange();
+      newRange.setStartBefore(slicedTargets[0]);
+      newRange.setEndAfter(slicedTargets[slicedTargets.length - 1]);
+      if (sel) {
+        sel.removeAllRanges();
+        sel.addRange(newRange);
+      }
+      savedSppdSelectionRange = newRange.cloneRange();
+    } catch (e) {}
+  };
+
   const initSppdCustomizerEvents = () => {
     loadSppdCustomSettings();
     applySppdCustomSettingsToDOM();
@@ -8479,6 +8717,18 @@ document.addEventListener('DOMContentLoaded', () => {
       });
     }
 
+    const tInlineEdit = document.getElementById('toggleSppdInlineEdit');
+    if (tInlineEdit) {
+      tInlineEdit.addEventListener('change', (e) => {
+        sppdCustomSettings.inlineEditMode = e.target.checked;
+        saveSppdCustomSettings();
+        setSppdInlineEditMode(sppdCustomSettings.inlineEditMode);
+        if (sppdCustomSettings.inlineEditMode && typeof showToast === 'function') {
+          showToast('✏️ Mode Edit Teks aktif — klik tulisan di SPPD (depan/belakang) untuk mengedit atau blok kata untuk mewarnainya.', 'info');
+        }
+      });
+    }
+
     const colorDots = document.querySelectorAll('.sppd-color-dot');
     colorDots.forEach(dot => {
       dot.addEventListener('click', () => {
@@ -8507,18 +8757,77 @@ document.addEventListener('DOMContentLoaded', () => {
       });
     }
 
+    // Bind Word-style toolbar buttons & floating bar (keep selection intact with mousedown preventDefault)
+    document.querySelectorAll('[data-sppd-cmd]').forEach((btn) => {
+      btn.addEventListener('mousedown', (e) => e.preventDefault());
+      btn.addEventListener('click', () => {
+        const cmd = btn.getAttribute('data-sppd-cmd');
+        applyWordFormatToSelection(cmd);
+      });
+    });
+
+    document.querySelectorAll('.sppd-sel-color-dot[data-sel-color]').forEach((dot) => {
+      dot.addEventListener('mousedown', (e) => e.preventDefault());
+      dot.addEventListener('click', () => {
+        const col = dot.getAttribute('data-sel-color');
+        const selPicker = document.getElementById('inputSppdSelectionColor');
+        const floatPicker = document.getElementById('inputSppdFloatColor');
+        if (selPicker) selPicker.value = col;
+        if (floatPicker) floatPicker.value = col;
+        applyWordFormatToSelection('color', col);
+      });
+    });
+
+    ['inputSppdSelectionColor', 'inputSppdFloatColor'].forEach((pickerId) => {
+      const pk = document.getElementById(pickerId);
+      if (!pk) return;
+      pk.addEventListener('mousedown', () => {
+        const sel = window.getSelection();
+        if (sel && sel.rangeCount > 0 && !sel.isCollapsed && isSelectionInsideSppdSheet(sel.getRangeAt(0))) {
+          savedSppdSelectionRange = sel.getRangeAt(0).cloneRange();
+        }
+      });
+      pk.addEventListener('input', (e) => {
+        applyWordFormatToSelection('color', e.target.value);
+      });
+    });
+
+    // Ensure floating toolbar lives directly under document.body so parent transforms never offset position:fixed
+    const floatBar = document.getElementById('sppdWordFloatingBar');
+    if (floatBar && floatBar.parentNode !== document.body) {
+      document.body.appendChild(floatBar);
+    }
+
+    const handleSelectionToolbar = () => {
+      const sppdView = document.getElementById('viewSppdLpt');
+      if (!sppdView || sppdView.style.display === 'none') {
+        if (floatBar) floatBar.classList.remove('is-visible');
+        return;
+      }
+      updateWordFloatingToolbar();
+    };
+    document.addEventListener('selectionchange', handleSelectionToolbar);
+    document.addEventListener('mouseup', () => setTimeout(handleSelectionToolbar, 10));
+    document.addEventListener('keyup', handleSelectionToolbar);
+
     const btnReset = document.getElementById('btnResetSppdCustomizer');
     if (btnReset) {
       btnReset.addEventListener('click', () => {
         sppdCustomSettings.hideTableBorders = false;
         sppdCustomSettings.hideBarcode = false;
         sppdCustomSettings.hideKop = false;
+        sppdCustomSettings.inlineEditMode = false;
         sppdCustomSettings.fontColor = '#000000';
         sppdCustomSettings.fontFamily = 'arial';
         saveSppdCustomSettings();
+        // Reset any inline per-word color/rich formatting inside SPPD sheets
+        document.querySelectorAll('.sppd-doc-sheet-exact span[data-sppd-rich]').forEach((sp) => {
+          sp.replaceWith(...sp.childNodes);
+        });
+        if (typeof syncSppdLptData === 'function') syncSppdLptData();
         applySppdCustomSettingsToDOM();
         if (typeof showToast === 'function') {
-          showToast('Format dokumen dikembalikan ke pengaturan standar resmi', 'info');
+          showToast('Format & warna teks dokumen dikembalikan ke pengaturan standar resmi', 'info');
         }
       });
     }
@@ -8559,7 +8868,11 @@ document.addEventListener('DOMContentLoaded', () => {
       if (sppdCustomSettings.fontFamily === 'times') classes += ' sppd-font-times';
       if (sppdCustomSettings.fontFamily === 'calibri') classes += ' sppd-font-calibri';
 
-      res = res.replace(/class=["']sppd-doc-sheet-exact([^"']*)["']/i, `class="${classes}$1" style="--sppd-doc-font-color: ${sppdCustomSettings.fontColor || '#000000'}; color: ${sppdCustomSettings.fontColor || '#000000'} !important;"`);
+      res = res.replace(/\scontenteditable=["']true["']/gi, '');
+      res = res.replace(/\sspellcheck=["']false["']/gi, '');
+      res = res.replace(/\sdata-sppd-inline-editable=["']true["']/gi, '');
+      const fontStack = getSppdFontStack(sppdCustomSettings.fontFamily);
+      res = res.replace(/class=["']sppd-doc-sheet-exact([^"']*)["']/i, `class="${classes.replace(' sppd-inline-editing', '')}$1" style="--sppd-doc-font-color: ${sppdCustomSettings.fontColor || '#000000'}; --sppd-doc-font-family: ${fontStack.replace(/"/g, "'")}; color: ${sppdCustomSettings.fontColor || '#000000'} !important;"`);
       return res;
     };
 
@@ -9005,11 +9318,11 @@ document.addEventListener('DOMContentLoaded', () => {
     padding: 5mm 12mm 5mm 12mm !important;
   }
   #sppdSheetBelakang,
-  #sppdSheetBelakang *,
+  #sppdSheetBelakang *:not([data-sppd-color]),
   .sppd-back-outer-table,
-  .sppd-back-outer-table * {
-    font-family: Arial, Helvetica, sans-serif !important;
-    color: #000000 !important;
+  .sppd-back-outer-table *:not([data-sppd-color]) {
+    font-family: var(--sppd-doc-font-family, Arial, Helvetica, sans-serif) !important;
+    color: var(--sppd-doc-font-color, #000000);
   }
   .sppd-back-outer-table {
     border-collapse: collapse !important;
@@ -9043,7 +9356,7 @@ document.addEventListener('DOMContentLoaded', () => {
     border: none !important;
     padding: 1px 2px !important;
     line-height: 1.2 !important;
-    color: #000000 !important;
+    color: var(--sppd-doc-font-color, #000000);
   }
 
   /* LPT specific */
@@ -9202,37 +9515,40 @@ document.addEventListener('DOMContentLoaded', () => {
   /* Document Customization Modifiers inside Print Window */
   .sppd-doc-sheet-exact {
     --sppd-doc-font-color: ${sppdCustomSettings.fontColor || '#000000'};
+    --sppd-doc-font-family: ${getSppdFontStack(sppdCustomSettings.fontFamily)};
+    color: var(--sppd-doc-font-color, #000000) !important;
+    font-family: var(--sppd-doc-font-family, Arial, Helvetica, sans-serif) !important;
+  }
+  .sppd-doc-sheet-exact p:not([data-sppd-color]),
+  .sppd-doc-sheet-exact span:not([data-sppd-color]),
+  .sppd-doc-sheet-exact td:not([data-sppd-color]),
+  .sppd-doc-sheet-exact th:not([data-sppd-color]),
+  .sppd-doc-sheet-exact h2:not([data-sppd-color]),
+  .sppd-doc-sheet-exact h3:not([data-sppd-color]),
+  .sppd-doc-sheet-exact label:not([data-sppd-color]),
+  .sppd-doc-sheet-exact .lpt-editable-field:not([data-sppd-color]),
+  .sppd-doc-sheet-exact div:not(.sppd-kop-logo):not(.sppd-barcode-img):not([data-sppd-color]) {
     color: var(--sppd-doc-font-color, #000000) !important;
   }
-  .sppd-doc-sheet-exact p,
-  .sppd-doc-sheet-exact span,
-  .sppd-doc-sheet-exact td,
-  .sppd-doc-sheet-exact th,
-  .sppd-doc-sheet-exact h2,
-  .sppd-doc-sheet-exact h3,
-  .sppd-doc-sheet-exact label,
-  .sppd-doc-sheet-exact .lpt-editable-field,
-  .sppd-doc-sheet-exact div:not(.sppd-kop-logo):not(.sppd-barcode-img) {
-    color: var(--sppd-doc-font-color, #000000) !important;
-  }
-  .sppd-hide-borders .exact-sppd-table,
-  .sppd-hide-borders .exact-sppd-table th,
-  .sppd-hide-borders .exact-sppd-table td,
-  .sppd-hide-borders .sppd-back-outer-table,
-  .sppd-hide-borders .sppd-back-outer-table td,
-  .sppd-hide-borders .exact-lpt-table,
-  .sppd-hide-borders .exact-lpt-table th,
-  .sppd-hide-borders .exact-lpt-table td,
-  .sppd-hide-borders .sppd-title-divider {
+  .sppd-doc-sheet-exact.sppd-hide-borders .exact-sppd-table,
+  .sppd-doc-sheet-exact.sppd-hide-borders .exact-sppd-table th,
+  .sppd-doc-sheet-exact.sppd-hide-borders .exact-sppd-table td,
+  .sppd-doc-sheet-exact.sppd-hide-borders .sppd-back-outer-table,
+  .sppd-doc-sheet-exact.sppd-hide-borders .sppd-back-outer-table td,
+  .sppd-doc-sheet-exact.sppd-hide-borders .sppd-back-outer-table > tbody > tr > td,
+  .sppd-doc-sheet-exact.sppd-hide-borders .exact-lpt-table,
+  .sppd-doc-sheet-exact.sppd-hide-borders .exact-lpt-table th,
+  .sppd-doc-sheet-exact.sppd-hide-borders .exact-lpt-table td,
+  .sppd-doc-sheet-exact.sppd-hide-borders .sppd-title-divider {
     border-color: transparent !important;
   }
   .sppd-hide-barcode .sppd-barcode-img {
-    display: none !important;
+    opacity: 0 !important;
     visibility: hidden !important;
+    pointer-events: none !important;
   }
   .sppd-hide-barcode .sppd-sig-barcode-wrap {
-    min-height: 52px !important;
-    height: 52px !important;
+    min-height: 50px !important;
     display: flex !important;
     align-items: center !important;
     justify-content: center !important;
@@ -9241,6 +9557,12 @@ document.addEventListener('DOMContentLoaded', () => {
   .sppd-hide-kop .sppd-kop-divider {
     display: none !important;
     visibility: hidden !important;
+  }
+  .sppd-doc-sheet-exact.sppd-font-times {
+    --sppd-doc-font-family: "Times New Roman", Times, Georgia, serif;
+  }
+  .sppd-doc-sheet-exact.sppd-font-calibri {
+    --sppd-doc-font-family: Calibri, "Segoe UI", Arial, sans-serif;
   }
   .sppd-font-times, .sppd-font-times * {
     font-family: "Times New Roman", Times, Georgia, serif !important;
@@ -9354,10 +9676,12 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   };
   window.setCustomFont = function(font) {
+    var stack = font === 'times' ? '"Times New Roman", Times, Georgia, serif' : (font === 'calibri' ? 'Calibri, "Segoe UI", Arial, sans-serif' : 'Arial, Helvetica, sans-serif');
     document.querySelectorAll('.sppd-doc-sheet-exact').forEach(function(el) {
       el.classList.remove('sppd-font-times', 'sppd-font-calibri');
       if (font === 'times') el.classList.add('sppd-font-times');
       if (font === 'calibri') el.classList.add('sppd-font-calibri');
+      el.style.setProperty('--sppd-doc-font-family', stack);
     });
   };
 
@@ -9492,7 +9816,10 @@ document.addEventListener('DOMContentLoaded', () => {
       sheet.classList.toggle('sppd-hide-kop', !!sppdCustomSettings.hideKop);
       sheet.classList.toggle('sppd-font-times', sppdCustomSettings.fontFamily === 'times');
       sheet.classList.toggle('sppd-font-calibri', sppdCustomSettings.fontFamily === 'calibri');
+      sheet.classList.remove('sppd-inline-editing');
+      sheet.querySelectorAll('[contenteditable]').forEach(el => el.removeAttribute('contenteditable'));
       sheet.style.setProperty('--sppd-doc-font-color', sppdCustomSettings.fontColor || '#000000');
+      sheet.style.setProperty('--sppd-doc-font-family', getSppdFontStack(sppdCustomSettings.fontFamily));
 
       if (idx > 0) {
         sheet.style.pageBreakBefore = 'always';
@@ -9690,7 +10017,7 @@ document.addEventListener('DOMContentLoaded', () => {
       } catch (e) {}
 
       // Debounced auto-save active SPPD/LPT/DOK form state per logged-in account
-      const sppdViewEl = document.getElementById('view-sppd-lpt');
+      const sppdViewEl = document.getElementById('viewSppdLpt');
       if (sppdViewEl && !sppdViewEl.dataset.draftBound) {
         sppdViewEl.dataset.draftBound = 'true';
         const scheduleDraftSave = () => {

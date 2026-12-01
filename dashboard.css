@@ -5538,23 +5538,23 @@ body.theme-light .btn-poa-back-mine:hover {
   box-sizing: content-box;
 }
 
-/* Exact SPPD Table (Gambar 1 & 2 - Mepet & Arial) */
+/* Exact SPPD Table (Gambar 1 & 2 - Mepet & Inheritable Typography) */
 .exact-sppd-table {
   width: 100%;
   border-collapse: collapse;
   border: 1.5px solid #000000 !important;
   font-size: 12px;
-  color: #000000 !important;
+  color: var(--sppd-doc-font-color, #000000);
   margin-top: 0 !important;
   margin-bottom: 10px;
-  font-family: Arial, Helvetica, sans-serif !important;
+  font-family: var(--sppd-doc-font-family, Arial, Helvetica, sans-serif) !important;
 }
 
 .exact-sppd-table th,
 .exact-sppd-table td {
   border: 1px solid #000000 !important;
   padding: 3.5px 6px;
-  color: #000000 !important;
+  color: var(--sppd-doc-font-color, #000000);
   line-height: 1.25;
 }
 
@@ -5605,8 +5605,8 @@ body.theme-light .btn-poa-back-mine:hover {
   display: flex;
   justify-content: flex-end;
   margin-top: 8px;
-  color: #000000 !important;
-  font-family: Arial, Helvetica, sans-serif !important;
+  color: var(--sppd-doc-font-color, #000000);
+  font-family: var(--sppd-doc-font-family, Arial, Helvetica, sans-serif) !important;
   page-break-inside: avoid !important;
   break-inside: avoid !important;
 }
@@ -5614,7 +5614,7 @@ body.theme-light .btn-poa-back-mine:hover {
 .sppd-sig-box-right {
   width: 300px;
   font-size: 12.5px;
-  font-family: Arial, Helvetica, sans-serif !important;
+  font-family: var(--sppd-doc-font-family, Arial, Helvetica, sans-serif) !important;
 }
 
 .sppd-barcode-img {
@@ -5637,17 +5637,17 @@ body.theme-light .btn-poa-back-mine:hover {
   font-size: 12px;
 }
 
-/* Ensure Pure Arial Font Style Throughout Lembar Belakang */
+/* Ensure Inheritable Font & Color Styling Throughout Lembar Belakang */
 #sppdSheetBelakang {
   padding: 5mm 12mm 5mm 12mm !important;
 }
 
 #sppdSheetBelakang,
-#sppdSheetBelakang *,
+#sppdSheetBelakang *:not([data-sppd-color]),
 .sppd-back-outer-table,
-.sppd-back-outer-table * {
-  font-family: Arial, Helvetica, sans-serif !important;
-  color: #000000 !important;
+.sppd-back-outer-table *:not([data-sppd-color]) {
+  font-family: var(--sppd-doc-font-family, Arial, Helvetica, sans-serif) !important;
+  color: var(--sppd-doc-font-color, #000000);
 }
 
 .sppd-back-outer-table {
@@ -5655,7 +5655,7 @@ body.theme-light .btn-poa-back-mine:hover {
   width: 100% !important;
   table-layout: fixed !important;
   border: 1px solid #000000 !important;
-  font-family: Arial, Helvetica, sans-serif !important;
+  font-family: var(--sppd-doc-font-family, Arial, Helvetica, sans-serif) !important;
   page-break-inside: avoid !important;
   break-inside: avoid !important;
   margin-bottom: 3px !important;
@@ -5665,7 +5665,7 @@ body.theme-light .btn-poa-back-mine:hover {
   border: 1px solid #000000 !important;
   vertical-align: top !important;
   box-sizing: border-box !important;
-  font-family: Arial, Helvetica, sans-serif !important;
+  font-family: var(--sppd-doc-font-family, Arial, Helvetica, sans-serif) !important;
 }
 
 .sppd-back-outer-table > tbody > tr.sppd-visum-row {
@@ -5687,30 +5687,30 @@ body.theme-light .btn-poa-back-mine:hover {
   table-layout: fixed !important;
   border: none !important;
   font-size: 10px !important;
-  font-family: Arial, Helvetica, sans-serif !important;
+  font-family: var(--sppd-doc-font-family, Arial, Helvetica, sans-serif) !important;
 }
 
 .nested-sppd-tbl td {
   border: none !important;
   padding: 1px 2px !important;
   line-height: 1.2 !important;
-  color: #000000 !important;
-  font-family: Arial, Helvetica, sans-serif !important;
+  color: var(--sppd-doc-font-color, #000000);
+  font-family: var(--sppd-doc-font-family, Arial, Helvetica, sans-serif) !important;
 }
 
 .exact-lpt-table td {
   padding: 5px 7px;
   line-height: 1.35;
-  font-family: Arial, Helvetica, sans-serif !important;
+  font-family: var(--sppd-doc-font-family, Arial, Helvetica, sans-serif) !important;
 }
 
 /* ==========================================================================
-   LPT Document & Typography Styles (Pure Arial & Official Layout)
+   LPT Document & Typography Styles (Inherits Document Font & Color)
    ========================================================================== */
 #lptSheetDoc,
-#lptSheetDoc * {
-  font-family: Arial, Helvetica, sans-serif !important;
-  color: #000000 !important;
+#lptSheetDoc *:not([data-sppd-color]) {
+  font-family: var(--sppd-doc-font-family, Arial, Helvetica, sans-serif) !important;
+  color: var(--sppd-doc-font-color, #000000);
 }
 
 .lpt-content-body {
@@ -5980,44 +5980,52 @@ body.theme-light .btn-poa-back-mine:hover {
    ========================================================================== */
 .sppd-doc-sheet-exact {
   --sppd-doc-font-color: #000000;
+  --sppd-doc-font-family: Arial, Helvetica, sans-serif;
+  color: var(--sppd-doc-font-color, #000000) !important;
+  font-family: var(--sppd-doc-font-family, Arial, Helvetica, sans-serif) !important;
+}
+
+.sppd-doc-sheet-exact p:not([data-sppd-color]),
+.sppd-doc-sheet-exact span:not([data-sppd-color]),
+.sppd-doc-sheet-exact div:not(.sppd-kop-logo):not(.sppd-barcode-img):not([data-sppd-color]),
+.sppd-doc-sheet-exact td:not([data-sppd-color]),
+.sppd-doc-sheet-exact th:not([data-sppd-color]),
+.sppd-doc-sheet-exact h2:not([data-sppd-color]),
+.sppd-doc-sheet-exact h3:not([data-sppd-color]),
+.sppd-doc-sheet-exact label:not([data-sppd-color]),
+.sppd-doc-sheet-exact .lpt-editable-field:not([data-sppd-color]) {
   color: var(--sppd-doc-font-color, #000000) !important;
 }
 
-.sppd-doc-sheet-exact p,
-.sppd-doc-sheet-exact span,
-.sppd-doc-sheet-exact div:not(.sppd-kop-logo):not(.sppd-barcode-img),
-.sppd-doc-sheet-exact td,
-.sppd-doc-sheet-exact th,
-.sppd-doc-sheet-exact h2,
-.sppd-doc-sheet-exact h3,
-.sppd-doc-sheet-exact label,
-.sppd-doc-sheet-exact .lpt-editable-field {
-  color: var(--sppd-doc-font-color, #000000) !important;
+.sppd-doc-sheet-exact [data-sppd-color] {
+  -webkit-print-color-adjust: exact !important;
+  print-color-adjust: exact !important;
 }
 
-/* 1. HIDE TABLE BORDERS (Garis Tabel Transparan - Kolom Tetap Presisi) */
-.sppd-hide-borders .exact-sppd-table,
-.sppd-hide-borders .exact-sppd-table th,
-.sppd-hide-borders .exact-sppd-table td,
-.sppd-hide-borders .sppd-back-outer-table,
-.sppd-hide-borders .sppd-back-outer-table td,
-.sppd-hide-borders .exact-lpt-table,
-.sppd-hide-borders .exact-lpt-table th,
-.sppd-hide-borders .exact-lpt-table td {
+/* 1. HIDE TABLE BORDERS (Garis Tabel Transparan - Kolom & Tinggi Tetap Presisi) */
+.sppd-doc-sheet-exact.sppd-hide-borders .exact-sppd-table,
+.sppd-doc-sheet-exact.sppd-hide-borders .exact-sppd-table th,
+.sppd-doc-sheet-exact.sppd-hide-borders .exact-sppd-table td,
+.sppd-doc-sheet-exact.sppd-hide-borders .sppd-back-outer-table,
+.sppd-doc-sheet-exact.sppd-hide-borders .sppd-back-outer-table td,
+.sppd-doc-sheet-exact.sppd-hide-borders .sppd-back-outer-table > tbody > tr > td,
+.sppd-doc-sheet-exact.sppd-hide-borders .exact-lpt-table,
+.sppd-doc-sheet-exact.sppd-hide-borders .exact-lpt-table th,
+.sppd-doc-sheet-exact.sppd-hide-borders .exact-lpt-table td {
   border-color: transparent !important;
 }
-.sppd-hide-borders .sppd-title-divider {
+.sppd-doc-sheet-exact.sppd-hide-borders .sppd-title-divider {
   border-color: transparent !important;
 }
 
-/* 2. HIDE BARCODE TTD (Mode TTD Basah dengan Ruang Kosong Presisi) */
+/* 2. HIDE BARCODE TTD (Mode TTD Basah - Kotak Tetap Utuh Tanpa Menggeser Posisi/Tabel) */
 .sppd-hide-barcode .sppd-barcode-img {
-  display: none !important;
+  opacity: 0 !important;
   visibility: hidden !important;
+  pointer-events: none !important;
 }
 .sppd-hide-barcode .sppd-sig-barcode-wrap {
-  min-height: 52px !important;
-  height: 52px !important;
+  min-height: 50px !important;
   display: flex !important;
   align-items: center !important;
   justify-content: center !important;
@@ -6031,6 +6039,12 @@ body.theme-light .btn-poa-back-mine:hover {
 }
 
 /* 4. FONT FAMILY MODIFIERS */
+.sppd-doc-sheet-exact.sppd-font-times {
+  --sppd-doc-font-family: "Times New Roman", Times, Georgia, serif;
+}
+.sppd-doc-sheet-exact.sppd-font-calibri {
+  --sppd-doc-font-family: Calibri, "Segoe UI", Arial, sans-serif;
+}
 .sppd-font-times,
 .sppd-font-times * {
   font-family: "Times New Roman", Times, Georgia, serif !important;
@@ -6038,6 +6052,100 @@ body.theme-light .btn-poa-back-mine:hover {
 .sppd-font-calibri,
 .sppd-font-calibri * {
   font-family: Calibri, "Segoe UI", Arial, sans-serif !important;
+}
+
+/* 5. INLINE WORD-LIKE TEXT EDITING & SELECTION STYLING */
+.sppd-word-format-group {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+.sppd-word-btn {
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: rgba(15, 23, 42, 0.72);
+  color: #e2e8f0;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.15s ease;
+  padding: 0;
+}
+.sppd-word-btn:hover {
+  border-color: rgba(56, 189, 248, 0.6);
+  background: rgba(30, 41, 59, 0.95);
+  color: #ffffff;
+}
+.sppd-sel-color-dot {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.45);
+  cursor: pointer;
+  padding: 0;
+  transition: transform 0.15s ease, border-color 0.15s ease;
+}
+.sppd-sel-color-dot:hover {
+  transform: scale(1.16);
+  border-color: #ffffff;
+}
+
+.sppd-inline-editing [contenteditable="true"] {
+  cursor: text;
+  border-radius: 2px;
+  transition: background-color 0.12s ease;
+}
+.sppd-inline-editing [contenteditable="true"]:hover {
+  background-color: rgba(56, 189, 248, 0.08) !important;
+}
+.sppd-inline-editing [contenteditable="true"]:focus {
+  outline: 1.5px dashed rgba(56, 189, 248, 0.85) !important;
+  outline-offset: 1px;
+  background-color: rgba(56, 189, 248, 0.12) !important;
+}
+.sppd-inline-editing .sppd-barcode-img,
+.sppd-inline-editing .sppd-kop-logo {
+  user-select: none !important;
+}
+
+.sppd-word-floating-bar {
+  position: fixed;
+  z-index: 10050;
+  display: none;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.96);
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.48);
+  backdrop-filter: blur(10px);
+}
+.sppd-word-floating-bar.is-visible {
+  display: flex;
+}
+.sppd-word-floating-sep {
+  width: 1px;
+  height: 18px;
+  background: rgba(148, 163, 184, 0.28);
+  margin: 0 2px;
+}
+
+@media print {
+  .sppd-word-floating-bar {
+    display: none !important;
+  }
+  .sppd-inline-editing [contenteditable="true"]:focus,
+  .sppd-inline-editing [contenteditable="true"]:hover {
+    outline: none !important;
+    background-color: transparent !important;
+  }
 }
 
 /* ==========================================================================
@@ -6192,7 +6300,7 @@ body.theme-light .btn-poa-back-mine:hover {
     break-after: avoid !important;
   }
 
-  /* Clean up all editable background colors in print */
+  /* Clean up all editable background colors in print (keep custom text colors) */
   #lptSheetDoc .lpt-editable-field,
   #lptSheetDoc .lpt-field-yellow,
   #lptSheetDoc .lpt-field-blue,
@@ -6202,7 +6310,6 @@ body.theme-light .btn-poa-back-mine:hover {
     border: none !important;
     outline: none !important;
     box-shadow: none !important;
-    color: #000000 !important;
   }
 
   .dok-card-toolbar,

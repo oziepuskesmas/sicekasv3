@@ -74,7 +74,7 @@
       }
     })();
   </script>
-  <link rel="stylesheet" href="dashboard.css?v=110">
+  <link rel="stylesheet" href="dashboard.css?v=111">
 </head>
 <body>
   <!-- Ambient Atmospheric Light Glows -->
@@ -1489,12 +1489,57 @@
                     </select>
                   </div>
 
+                  <!-- Toggle 4: Mode Edit Teks Langsung (Ala MS Word) -->
+                  <label class="sppd-custom-toggle" title="Aktifkan mode ketik langsung di dalam lembar SPPD tanpa menggeser ukuran kolom/tabel">
+                    <input type="checkbox" id="toggleSppdInlineEdit">
+                    <span class="custom-toggle-slider"></span>
+                    <span class="custom-toggle-label">Edit Teks: <strong class="toggle-status-text" id="statusSppdInlineEdit">Mati</strong></span>
+                  </label>
+
+                  <!-- Kontrol Warna & Gaya Teks Terpilih (Blok kata/kalimat seperti di Word) -->
+                  <div class="sppd-custom-group" id="sppdWordFormatGroup" title="Blok kata/tulisan di dokumen SPPD lalu pilih warna atau B/I/U seperti di Word">
+                    <span class="custom-group-label">Edit/Warnai Kata:</span>
+                    <div class="sppd-word-format-group">
+                      <button type="button" class="sppd-word-btn" data-sppd-cmd="bold" title="Tebalkan teks terpilih (Bold)">B</button>
+                      <button type="button" class="sppd-word-btn" data-sppd-cmd="italic" style="font-style:italic;" title="Miringkan teks terpilih (Italic)">I</button>
+                      <button type="button" class="sppd-word-btn" data-sppd-cmd="underline" style="text-decoration:underline;" title="Garis bawahi teks terpilih (Underline)">U</button>
+                      <button type="button" class="sppd-sel-color-dot" data-sel-color="#dc2626" style="background:#dc2626;" title="Warnai teks terpilih: Merah"></button>
+                      <button type="button" class="sppd-sel-color-dot" data-sel-color="#1d4ed8" style="background:#1d4ed8;" title="Warnai teks terpilih: Biru"></button>
+                      <button type="button" class="sppd-sel-color-dot" data-sel-color="#15803d" style="background:#15803d;" title="Warnai teks terpilih: Hijau"></button>
+                      <button type="button" class="sppd-sel-color-dot" data-sel-color="#d97706" style="background:#d97706;" title="Warnai teks terpilih: Oranye/Emas"></button>
+                      <button type="button" class="sppd-sel-color-dot" data-sel-color="#000000" style="background:#000000;" title="Warnai teks terpilih: Hitam"></button>
+                      <label class="sppd-color-picker-label" title="Pilih warna bebas untuk tulisan yang diblok">
+                        <input type="color" id="inputSppdSelectionColor" value="#dc2626">
+                        <span class="color-picker-icon">🖌️</span>
+                      </label>
+                      <button type="button" class="sppd-word-btn" data-sppd-cmd="clearColor" title="Hapus warna khusus teks terpilih" style="width:auto;padding:0 6px;font-size:10.5px;">Normal</button>
+                    </div>
+                  </div>
+
                   <!-- Tombol Reset -->
                   <button type="button" id="btnResetSppdCustomizer" class="sppd-btn-reset-custom" title="Kembalikan format ke pengaturan standar">
                     <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path><path d="M3 3v5h5"></path></svg>
                     <span>Reset</span>
                   </button>
                 </div>
+              </div>
+
+              <!-- Floating Word-style Mini Toolbar for Selected Text in SPPD/LPT -->
+              <div class="sppd-word-floating-bar no-print" id="sppdWordFloatingBar" role="toolbar" aria-label="Format Teks Terpilih">
+                <button type="button" class="sppd-word-btn" data-sppd-cmd="bold" title="Bold">B</button>
+                <button type="button" class="sppd-word-btn" data-sppd-cmd="italic" style="font-style:italic;" title="Italic">I</button>
+                <button type="button" class="sppd-word-btn" data-sppd-cmd="underline" style="text-decoration:underline;" title="Underline">U</button>
+                <span class="sppd-word-floating-sep"></span>
+                <button type="button" class="sppd-sel-color-dot" data-sel-color="#dc2626" style="background:#dc2626;" title="Merah"></button>
+                <button type="button" class="sppd-sel-color-dot" data-sel-color="#1d4ed8" style="background:#1d4ed8;" title="Biru"></button>
+                <button type="button" class="sppd-sel-color-dot" data-sel-color="#15803d" style="background:#15803d;" title="Hijau"></button>
+                <button type="button" class="sppd-sel-color-dot" data-sel-color="#d97706" style="background:#d97706;" title="Oranye"></button>
+                <button type="button" class="sppd-sel-color-dot" data-sel-color="#000000" style="background:#000000;" title="Hitam"></button>
+                <label class="sppd-color-picker-label" title="Warna kustom untuk teks diblok">
+                  <input type="color" id="inputSppdFloatColor" value="#dc2626">
+                  <span class="color-picker-icon">🖌️</span>
+                </label>
+                <button type="button" class="sppd-word-btn" data-sppd-cmd="clearColor" title="Kembalikan warna standar" style="width:auto;padding:0 6px;font-size:10.5px;">Normal</button>
               </div>
 
               <!-- Preview Sheets Container -->
@@ -1659,7 +1704,7 @@
                   <!-- Signature Front Block (Exact Layout & Real Signature Barcode) -->
                   <div class="sppd-signature-front">
                     <div class="sppd-sig-box-right">
-                      <table style="width: 100%; border: none; border-collapse: collapse; font-family: Arial, Helvetica, sans-serif !important;">
+                      <table style="width: 100%; border: none; border-collapse: collapse;">
                         <tr>
                           <td style="width: 100px; padding: 0; line-height: 1.2;">Dikeluarkan di</td>
                           <td style="width: 12px; padding: 0; line-height: 1.2;">:</td>
@@ -2036,7 +2081,7 @@
                   </table>
 
                   <!-- Bottom Signature: Kuasa Pengguna Anggaran -->
-                  <div class="sppd-back-signature-block" style="margin-top: 10px; display: flex; justify-content: flex-end; font-family: Arial, Helvetica, sans-serif !important;">
+                  <div class="sppd-back-signature-block" style="margin-top: 10px; display: flex; justify-content: flex-end;">
                     <div style="width: 290px; text-align: center;">
                       <p style="margin: 0; font-weight: bold; font-size: 11.5px; line-height: 1.15;">
                         Kuasa Pengguna Anggaran<br>
@@ -5287,6 +5332,6 @@
   </div>
 
   <script src="sppd_assets.js"></script>
-  <script src="dashboard.js?v=119"></script>
+  <script src="dashboard.js?v=121"></script>
 </body>
 </html>
