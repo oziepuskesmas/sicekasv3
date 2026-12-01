@@ -2039,11 +2039,15 @@ document.addEventListener('DOMContentLoaded', () => {
       if (topbarCategory) topbarCategory.textContent = 'PENGAJUAN & SCORING KINERJA';
       if (topbarTitle) topbarTitle.textContent = 'TP POL (Jaspel)';
       if (topbarSubtitle) topbarSubtitle.textContent = 'Pengajuan Scoring Jasa Pelayanan — Per pegawai per bulan';
-      if (typeof window.loadAndApplyTpPolData === 'function') {
-        window.loadAndApplyTpPolData();
-      }
-      if (typeof window.renderEvidenceList === 'function') {
-        window.renderEvidenceList();
+      if (typeof window.syncTpPolOfficerToSheet === 'function') {
+        window.syncTpPolOfficerToSheet();
+      } else {
+        if (typeof window.loadAndApplyTpPolData === 'function') {
+          window.loadAndApplyTpPolData();
+        }
+        if (typeof window.renderEvidenceList === 'function') {
+          window.renderEvidenceList();
+        }
       }
     } else if (targetView === 'sppd-lpt') {
       if (viewSppdLpt) {
@@ -4227,6 +4231,152 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   };
 
+  // Role permission helper: ONLY Admin, Super Admin, and PJ Klaster can view/edit other officers' TP POL (Jaspel)
+  const isTpPolPrivilegedViewer = () => {
+    const u = window.CURRENT_USER || (typeof CURRENT_USER !== 'undefined' ? CURRENT_USER : null);
+    if (!u) return false;
+    const r = String(u.role || '').toLowerCase().trim();
+    const uname = String(u.username || '').toLowerCase().trim();
+    return (
+      r === 'admin' ||
+      r === 'super admin' ||
+      r === 'pj klaster' ||
+      r.includes('admin') ||
+      r.includes('pj klaster') ||
+      uname === 'ozie' ||
+      uname === 'admin'
+    );
+  };
+
+  const isTpPolSameUser = (name, nip = '', username = '') => {
+    const u = window.CURRENT_USER || (typeof CURRENT_USER !== 'undefined' ? CURRENT_USER : null);
+    if (!u) return false;
+    const uUser = String(u.username || '').trim().toLowerCase();
+    const tUser = String(username || '').trim().toLowerCase();
+    if (uUser && tUser && uUser === tUser) return true;
+
+    const uNipRaw = String(u.nip || '').trim();
+    const tNipRaw = String(nip || '').trim();
+    const uNipClean = uNipRaw.replace(/[^a-zA-Z0-9]/g, '').toLowerCase();
+    const tNipClean = tNipRaw.replace(/[^a-zA-Z0-9]/g, '').toLowerCase();
+    if (uNipRaw !== '-' && tNipRaw !== '-' && uNipClean && tNipClean && uNipClean === tNipClean) return true;
+
+    const cleanTitle = (s) => String(s || '').toLowerCase().replace(/^\d+\.\s*/, '').split('(')[0].replace(/^(dr\.|drg\.|h\.|hj\.)\s*/i, '').trim();
+    const uNama = String(u.nama || '').trim().toLowerCase();
+    const tNama = String(name || '').trim().toLowerCase();
+    if (uNama && tNama && uNama === tNama) return true;
+    const uClean = cleanTitle(uNama);
+    const tClean = cleanTitle(tNama);
+    if (uClean && tClean && uClean === tClean) return true;
+    return false;
+  };
+
+  const mapJabatanToTpPolKey = (jabatan = '', nama = '') => {
+    const j = String(jabatan || '').toLowerCase().trim();
+    const n = String(nama || '').toLowerCase().trim();
+    if (j.includes('dokter gigi') || n.startsWith('drg.')) return 'doktergigi';
+    if (j.includes('terapis gigi')) return 'doktergigi';
+    if (j.includes('dokter') || j.includes('kepala puskesmas') || n.startsWith('dr.')) return 'dokter';
+    if (j.includes('bidan')) {
+      return j.includes('ahli') ? 'bidan_ahli' : 'bidan_terampil';
+    }
+    if (j.includes('perawat')) return 'perawat';
+    if (j.includes('nutrisionis') || j.includes('gizi')) return 'gizi';
+    if (j.includes('apoteker')) return 'apoteker';
+    if (j === 'ttk' || j.includes('teknis kefarmasian') || j.includes('kefarmasian') || j.includes('asisten apoteker')) return 'ttk';
+    if (j.includes('atlm') || j.includes('analis') || j.includes('laboratorium')) return 'atlm';
+    if (j.includes('sanitarian') || j.includes('kesling')) return 'sanitarian';
+    if (j.includes('penyuluh') || j.includes('promkes') || j.includes('epidemiolog')) return 'promkes';
+    if (j.includes('supir') || j.includes('sopir')) return 'sopir';
+    return 'gizi';
+  };
+
+  const inferOfficerPendidikan = (jabatan = '', nama = '') => {
+    const n = String(nama || '');
+    const j = String(jabatan || '').toLowerCase();
+    if (/s\.farm\.?\s*apt/i.test(n) || j.includes('apoteker')) return 'Profesi Apoteker';
+    if (/^drg\./i.test(n.trim()) || j.includes('dokter gigi')) return 'Profesi Dokter Gigi';
+    if (/^dr\./i.test(n.trim()) || j.includes('dokter')) return 'Profesi Dokter';
+    if (/s\.kep\.?\s*ners/i.test(n)) return 'Profesi Ners';
+    if (/s\.gz/i.test(n) || j.includes('nutrisionis')) return /a\.md\.gz/i.test(n) ? 'D3 Gizi' : 'S1 Ilmu Gizi';
+    if (/s\.keb/i.test(n)) return /bdn/i.test(n) ? 'Profesi Bidan' : 'S1 Kebidanan';
+    if (/am\.keb|a\.md\.keb/i.test(n) || j.includes('bidan')) return 'D3 Kebidanan';
+    if (/amd\.kep|a\.md\.kep/i.test(n) || j.includes('perawat')) return 'D3 Keperawatan';
+    if (/a\.md\.ak/i.test(n) || j.includes('atlm')) return 'D3 Analis Kesehatan';
+    if (/amkg/i.test(n) || j.includes('perawat gigi') || j.includes('terapis gigi')) return 'D3 Keperawatan Gigi';
+    if (/skm/i.test(n)) return 'S1 Kesehatan Masyarakat';
+    if (/s\.si/i.test(n)) return 'S1 Sains';
+    if (/s\.farm/i.test(n)) return 'S1 Farmasi';
+    if (/se\b/i.test(n)) return 'S1 Ekonomi';
+    if (/a\.md\.akun/i.test(n)) return 'D3 Akuntansi';
+    if (/a\.md\.?\s*bns/i.test(n)) return 'D3 Bisnis';
+    if (/a\.md\.?/i.test(n) || /amd\./i.test(n)) return 'D3 Kesehatan';
+    return '-';
+  };
+
+  const inferOfficerStatus = (p = {}) => {
+    const gol = String(p.golongan || p.gol || p.status || '').trim();
+    const nip = String(p.nip || '').trim();
+    if (/blud/i.test(gol) || nip.startsWith('873') || nip === '-' || /^BLUD-/i.test(nip)) return 'BLUD';
+    if (/pptk/i.test(gol)) return gol;
+    if (/^(vii|ix|x)$/i.test(gol) || /pppk/i.test(gol) || /^\d{8}\s*20(2221|2321|2421|2521)/.test(nip)) return 'PPPK';
+    if (gol) return 'PNS';
+    return 'BLUD';
+  };
+
+  const getTpPolActiveOfficer = () => {
+    const u = window.CURRENT_USER || (typeof CURRENT_USER !== 'undefined' ? CURRENT_USER : {});
+    if (!isTpPolPrivilegedViewer()) {
+      const staff = (window.DAFTAR_PEGAWAI || DAFTAR_PEGAWAI || []).find(p => isTpPolSameUser(p.nama, p.nip, p.username)) || u;
+      const nip = staff.nip || u.nip || '';
+      const gol = inferOfficerStatus(staff);
+      const isNrp = (gol === 'BLUD' || String(nip).startsWith('873') || String(staff.nipFull || staff.nip_full || '').startsWith('NRP'));
+      return {
+        nama: staff.nama || u.nama || '',
+        nip,
+        label: isNrp ? 'NRP' : 'NIP',
+        jabatan: staff.jabatan || u.jabatan || '',
+        status: gol
+      };
+    }
+    const opt = (typeof signPetugas !== 'undefined' && signPetugas && signPetugas.selectedIndex >= 0)
+      ? signPetugas.options[signPetugas.selectedIndex]
+      : null;
+    if (opt && opt.value) {
+      return {
+        nama: opt.value,
+        nip: opt.getAttribute('data-nip') || '',
+        label: opt.getAttribute('data-label') || 'NIP',
+        jabatan: opt.getAttribute('data-jabatan') || '',
+        status: opt.getAttribute('data-status') || ''
+      };
+    }
+    const nip = u.nip || '';
+    const gol = inferOfficerStatus(u);
+    const isNrp = (gol === 'BLUD' || String(nip).startsWith('873'));
+    return {
+      nama: u.nama || '',
+      nip,
+      label: isNrp ? 'NRP' : 'NIP',
+      jabatan: u.jabatan || '',
+      status: gol
+    };
+  };
+
+  const getTpPolOfficerIdKey = (nip, nama) => {
+    const clean = String(nip || '').replace(/[^a-zA-Z0-9]/g, '');
+    return clean || encodeURIComponent(String(nama || 'user').trim());
+  };
+
+  const getTpPolSavedProfile = (nip, nama) => {
+    try {
+      const raw = localStorage.getItem(`SICEKAS_TPPOL_PROFILE_${getTpPolOfficerIdKey(nip, nama)}`);
+      return raw ? JSON.parse(raw) : null;
+    } catch (e) {
+      return null;
+    }
+  };
+
   // Collect All Active Form Data for Cloud & Draft Storage
   const collectTpPolFormData = () => {
     const cakupanInputs = document.querySelectorAll('#scoringTableBody .exact-cakupan-input');
@@ -4236,21 +4386,22 @@ document.addEventListener('DOMContentLoaded', () => {
     const month = parseInt(tppolMonth ? tppolMonth.value : '8', 10);
     const year = parseInt(tppolYear ? tppolYear.value : '2026', 10);
     const jabatan = tppolSelectJabatan ? tppolSelectJabatan.value : 'gizi';
-    const petugas = signPetugas ? signPetugas.value : (tpPolMetaName ? tpPolMetaName.textContent : '');
-    const nip = (signPetugas && signPetugas.options[signPetugas.selectedIndex]?.getAttribute('data-nip')) || (tpPolMetaNip ? tpPolMetaNip.textContent : '');
-    const cleanNip = nip.replace(/[\s.]+/g, '');
+    const activeOfficer = getTpPolActiveOfficer();
+    const petugas = activeOfficer.nama;
+    const nip = activeOfficer.nip;
+    const idKey = getTpPolOfficerIdKey(nip, petugas);
     const kepala = signKepala ? signKepala.value : '';
     const verifikator = signVerifikator ? signVerifikator.value : '';
     const evidenceList = (typeof loadEvidenceList === 'function') ? loadEvidenceList() : [];
 
     return {
-      id: `tppol-${cleanNip || encodeURIComponent(petugas)}-${month}-${year}-${jabatan}`,
+      id: `tppol-${idKey}-${month}-${year}-${jabatan}`,
       bulan: month,
       tahun: year,
       jabatanKey: jabatan,
       petugas_nama: petugas,
       petugas_nip: nip,
-      petugas_jabatan: tpPolMetaJabatan ? tpPolMetaJabatan.textContent : jabatan,
+      petugas_jabatan: tpPolMetaJabatan ? tpPolMetaJabatan.textContent : (activeOfficer.jabatan || jabatan),
       kepala: kepala,
       verifikator: verifikator,
       cakupanValues: cakupanValues,
@@ -4267,13 +4418,11 @@ document.addEventListener('DOMContentLoaded', () => {
     tpPolAutoSaveTimer = setTimeout(() => {
       try {
         const formData = collectTpPolFormData();
-        const opt = signPetugas ? signPetugas.options[signPetugas.selectedIndex] : null;
-        const nip = opt ? (opt.getAttribute('data-nip') || '') : '';
-        const cleanNip = nip.replace(/[\s.]+/g, '');
-        const pName = signPetugas ? signPetugas.value : 'default';
+        const activeOfficer = getTpPolActiveOfficer();
+        const idKey = getTpPolOfficerIdKey(activeOfficer.nip, activeOfficer.nama);
         const mVal = tppolMonth ? tppolMonth.value : '8';
         const yVal = tppolYear ? tppolYear.value : '2026';
-        const draftKey = `SICEKAS_TPPOL_DRAFT_${yVal}_${mVal}_${cleanNip || encodeURIComponent(pName)}`;
+        const draftKey = `SICEKAS_TPPOL_DRAFT_${yVal}_${mVal}_${idKey}`;
         localStorage.setItem(draftKey, JSON.stringify(formData));
 
         // Auto-calculate sum if numeric values are present and totalScoreInput is empty or matches auto-sum
@@ -4314,11 +4463,11 @@ document.addEventListener('DOMContentLoaded', () => {
   const loadAndApplyTpPolData = async () => {
     const month = parseInt(tppolMonth ? tppolMonth.value : '8', 10);
     const year = parseInt(tppolYear ? tppolYear.value : '2026', 10);
-    const jabatan = tppolSelectJabatan ? tppolSelectJabatan.value : 'gizi';
-    const opt = signPetugas ? signPetugas.options[signPetugas.selectedIndex] : null;
-    const nip = opt ? (opt.getAttribute('data-nip') || '') : '';
-    const cleanTargetNip = nip.replace(/[\s.]+/g, '');
-    const petugas = signPetugas ? signPetugas.value : (tpPolMetaName ? tpPolMetaName.textContent : '');
+    const activeOfficer = getTpPolActiveOfficer();
+    const nip = activeOfficer.nip;
+    const cleanTargetNip = String(nip || '').replace(/[^a-zA-Z0-9]/g, '');
+    const petugas = activeOfficer.nama;
+    const idKey = getTpPolOfficerIdKey(nip, petugas);
 
     // Reset table inputs before applying fresh data
     const cakupanInputs = document.querySelectorAll('#scoringTableBody .exact-cakupan-input');
@@ -4327,7 +4476,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (totalInput) totalInput.value = '';
 
     // 1. Instant Local Draft Restore (zero latency)
-    const draftKey = `SICEKAS_TPPOL_DRAFT_${year}_${month}_${cleanTargetNip || encodeURIComponent(petugas)}`;
+    const draftKey = `SICEKAS_TPPOL_DRAFT_${year}_${month}_${idKey}`;
     try {
       const rawDraft = localStorage.getItem(draftKey);
       if (rawDraft) {
@@ -4359,21 +4508,25 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // 2. Fetch directly from Cloud Database (Cloudflare D1) for Multi-Device Consistency
     try {
+      const u = window.CURRENT_USER || (typeof CURRENT_USER !== 'undefined' ? CURRENT_USER : {});
       const query = new URLSearchParams({
         bulan: month,
         tahun: year
       });
-      if (nip) query.append('nip', nip);
+      if (nip && nip !== '-') query.append('nip', nip);
       if (petugas) query.append('nama', petugas);
+      if (u.username) query.append('actor_username', u.username);
+      if (u.nip) query.append('actor_nip', u.nip);
+      if (u.nama) query.append('actor_nama', u.nama);
 
       const res = await fetch(`/api/tppol?${query.toString()}`);
       if (res.ok) {
         const json = await res.json();
         if (json && json.data && json.data.length > 0) {
           const record = json.data.find(r => {
-            const rNip = String(r.petugas_nip || '').replace(/[\s.]+/g, '');
+            const rNip = String(r.petugas_nip || '').replace(/[^a-zA-Z0-9]/g, '');
             return (cleanTargetNip && rNip === cleanTargetNip) || r.petugas_nama === petugas;
-          }) || json.data[0];
+          });
 
           if (record && record.form_data) {
             const parsedForm = typeof record.form_data === 'string' ? JSON.parse(record.form_data) : record.form_data;
@@ -4510,31 +4663,72 @@ document.addEventListener('DOMContentLoaded', () => {
   if (tppolMonth) tppolMonth.addEventListener('change', updateTpPolDocHeader);
   if (tppolYear) tppolYear.addEventListener('change', updateTpPolDocHeader);
 
-  // Jabatan dropdown -> re-render scoring table + update metadata jabatan
+  // Jabatan dropdown -> re-render scoring table (preserve officer jabatan metadata when available)
   if (tppolSelectJabatan) {
     tppolSelectJabatan.addEventListener('change', () => {
       const jabatanKey = tppolSelectJabatan.value;
       renderScoringTable(jabatanKey);
+      const activeOfficer = getTpPolActiveOfficer();
       const data = ALL_SCORING_DATA[jabatanKey];
-      if (data && tpPolMetaJabatan) {
+      if (tpPolMetaJabatan && !activeOfficer.jabatan && data) {
         tpPolMetaJabatan.textContent = data.sdmLabel;
       }
       populateEvidenceKeteranganOptions();
     });
   }
 
-  // Populate TP POL Signature Dropdowns from Live Cloud DB Accounts & Roles
-  const populateTpPolSignatureDropdowns = async () => {
-    let staffList = [];
-    try {
-      staffList = await CloudflareDB.fetchUsers();
-    } catch (e) {
-      staffList = window.DAFTAR_PEGAWAI || DAFTAR_PEGAWAI;
-    }
-    if (!Array.isArray(staffList) || staffList.length === 0) {
-      staffList = window.DAFTAR_PEGAWAI || DAFTAR_PEGAWAI;
-    }
+  // Sync active officer in #signPetugas to TP POL sheet metadata, profession scoring table & evidence
+  const syncTpPolOfficerToSheet = () => {
+    const activeOfficer = getTpPolActiveOfficer();
+    const petName = activeOfficer.nama || '-';
+    const petNip = activeOfficer.nip || '';
+    const petLabel = activeOfficer.label || 'NIP';
+    const petJabatan = activeOfficer.jabatan || '';
+    const petStatus = activeOfficer.status || '-';
+    const savedProfile = getTpPolSavedProfile(petNip, petName);
+    const displayJabatan = (savedProfile && savedProfile.jabatan) || petJabatan || '-';
+    const displayPendidikan = (savedProfile && savedProfile.pendidikan) || inferOfficerPendidikan(displayJabatan, petName);
+    const displayStatus = (savedProfile && savedProfile.status) || petStatus || '-';
+    const displayNip = (savedProfile && savedProfile.nip) || petNip;
 
+    if (sigPetugasName) sigPetugasName.textContent = petName;
+    if (tpPolMetaName) tpPolMetaName.textContent = petName;
+    if (tpPolMetaNip) tpPolMetaNip.textContent = displayNip || '-';
+    if (sigPetugasNip) sigPetugasNip.textContent = (displayNip && displayNip !== '-' ? `${petLabel}. ${displayNip}` : '-');
+    if (tpPolMetaIdLabel) tpPolMetaIdLabel.textContent = petLabel;
+    if (tpPolMetaJabatan) tpPolMetaJabatan.textContent = displayJabatan;
+    if (tpPolMetaStatus) tpPolMetaStatus.textContent = displayStatus;
+    if (tpPolMetaPendidikan) tpPolMetaPendidikan.textContent = displayPendidikan;
+
+    if (profNama) profNama.value = petName === '-' ? '' : petName;
+    if (profJabatan) profJabatan.value = displayJabatan === '-' ? '' : displayJabatan;
+    if (profPendidikan) profPendidikan.value = displayPendidikan === '-' ? '' : displayPendidikan;
+    if (profStatus) profStatus.value = displayStatus === '-' ? 'BLUD' : displayStatus;
+    if (profNip) profNip.value = displayNip === '-' ? '' : displayNip;
+
+    const targetJabatanKey = mapJabatanToTpPolKey(displayJabatan, petName);
+    if (tppolSelectJabatan && ALL_SCORING_DATA[targetJabatanKey]) {
+      tppolSelectJabatan.value = targetJabatanKey;
+      if (window.SearchableSelect && window.SearchableSelect.instances) {
+        const jInst = window.SearchableSelect.instances.get(tppolSelectJabatan);
+        if (jInst && typeof jInst.sync === 'function') jInst.sync();
+      }
+      renderScoringTable(targetJabatanKey);
+    } else if (typeof loadAndApplyTpPolData === 'function') {
+      loadAndApplyTpPolData();
+    }
+    if (typeof window.populateEvidenceKeteranganOptions === 'function') {
+      window.populateEvidenceKeteranganOptions();
+    }
+    if (typeof window.renderEvidenceList === 'function') {
+      window.renderEvidenceList();
+    }
+  };
+  window.syncTpPolOfficerToSheet = syncTpPolOfficerToSheet;
+
+  // Apply staff list into Kepala Puskesmas, Verifikator, and Petugas Yang Dinilai dropdowns
+  const applyTpPolSignatureStaffList = (staffList) => {
+    if (!Array.isArray(staffList) || staffList.length === 0) return;
     const rolesStore = JSON.parse(localStorage.getItem('SICEKAS_USER_ROLES')) || {};
 
     const getOfficerRole = (p) => {
@@ -4545,23 +4739,32 @@ document.addEventListener('DOMContentLoaded', () => {
       return p.role || 'Petugas Puskesmas';
     };
 
+    const syncEnhancedSelect = (el) => {
+      if (!el || !window.SearchableSelect || !window.SearchableSelect.instances) return;
+      const inst = window.SearchableSelect.instances.get(el);
+      if (inst && typeof inst.rebuild === 'function') {
+        inst.rebuild();
+        if (typeof inst.sync === 'function') inst.sync();
+      }
+    };
+
     // 1. Kepala Puskesmas
     if (signKepala) {
       const currentVal = signKepala.value;
       let kapusList = staffList.filter(p => {
         const r = getOfficerRole(p);
-        return r === 'Kepala Puskesmas' || p.jabatan === 'Kepala Puskesmas' || p.nama.includes('dr. Rina Indriati');
+        return r === 'Kepala Puskesmas' || p.jabatan === 'Kepala Puskesmas' || (p.nama && p.nama.includes('dr. Rina Indriati'));
       });
 
       if (kapusList.length === 0) {
-        kapusList = staffList.filter(p => p.nama.includes('dr. Rina Indriati'));
+        kapusList = staffList.filter(p => p.nama && p.nama.includes('dr. Rina Indriati'));
       }
       if (kapusList.length === 0) {
         kapusList = [{ nama: 'dr. Rina Indriati', nip: '19740404 201411 2 001', jabatan: 'Kepala Puskesmas' }];
       }
 
       signKepala.innerHTML = kapusList.map(p => `
-        <option value="${p.nama}" data-nip="${p.nip}" ${p.nama === currentVal || p.nama === 'dr. Rina Indriati' ? 'selected' : ''}>
+        <option value="${p.nama}" data-nip="${p.nip}" ${p.nama === currentVal || (p.nama && p.nama.includes('dr. Rina Indriati')) ? 'selected' : ''}>
           ${p.nama}
         </option>
       `).join('');
@@ -4569,6 +4772,7 @@ document.addEventListener('DOMContentLoaded', () => {
       if (sigKepalaName && signKepala.value) {
         sigKepalaName.textContent = signKepala.value;
       }
+      syncEnhancedSelect(signKepala);
     }
 
     // 2. Verifikator (PJ Klaster)
@@ -4595,41 +4799,64 @@ document.addEventListener('DOMContentLoaded', () => {
         verifHtml += '<option value="" disabled>(Belum ada akun berole PJ Klaster di Cloud)</option>';
       }
       signVerifikator.innerHTML = verifHtml;
+      syncEnhancedSelect(signVerifikator);
     }
 
     // 3. Petugas Yang Dinilai
     if (signPetugas) {
-      const currentVal = signPetugas.value || (CURRENT_USER ? CURRENT_USER.nama : 'Mochamad Fauzie, S.Gz');
+      const canViewAll = isTpPolPrivilegedViewer();
+      const accessBadge = document.getElementById('tppolPetugasAccessBadge');
+      const userPicked = signPetugas.dataset.userSelected === 'true';
+      const prevVal = signPetugas.value;
+
+      let displayList = staffList;
+      if (!canViewAll) {
+        const matched = staffList.filter(p => isTpPolSameUser(p.nama, p.nip, p.username));
+        if (matched.length > 0) {
+          displayList = [matched[0]];
+        } else if (window.CURRENT_USER) {
+          displayList = [window.CURRENT_USER];
+        }
+        signPetugas.disabled = true;
+        if (accessBadge) accessBadge.style.display = 'inline-flex';
+      } else {
+        signPetugas.disabled = false;
+        if (accessBadge) accessBadge.style.display = 'none';
+      }
+
       let petHtml = '';
-      staffList.forEach(p => {
-        const isNrp = (p.golongan === 'BLUD' || p.gol === 'BLUD' || (p.status && p.status.includes('BLUD')) || (p.jabatan && p.jabatan.includes('BLUD')) || (p.nip && p.nip.startsWith('873.')) || (p.nip_full && p.nip_full.startsWith('NRP')) || (p.nipFull && p.nipFull.startsWith('NRP')));
+      displayList.forEach(p => {
+        const statusVal = inferOfficerStatus(p);
+        const isNrp = (statusVal === 'BLUD' || (p.nip && String(p.nip).startsWith('873.')) || (p.nip_full && p.nip_full.startsWith('NRP')) || (p.nipFull && p.nipFull.startsWith('NRP')));
         const labelId = isNrp ? 'NRP' : 'NIP';
-        const isSelected = (p.nama === currentVal || (currentVal && p.nama.includes(currentVal)));
+        const isMe = isTpPolSameUser(p.nama, p.nip, p.username);
+        const isSelected = (!canViewAll) ? true : (userPicked && prevVal ? (p.nama === prevVal) : isMe);
         petHtml += `
-          <option value="${p.nama}" data-nip="${p.nip}" data-label="${labelId}" data-jabatan="${p.jabatan}" data-status="${p.golongan || p.gol || (isNrp ? 'BLUD' : 'PNS')}" ${isSelected ? 'selected' : ''}>
-            ${p.no_urut || p.no ? (p.no_urut || p.no) + '. ' : ''}${p.nama} (${p.jabatan})
+          <option value="${p.nama}" data-nip="${p.nip || '-'}" data-label="${labelId}" data-jabatan="${p.jabatan || ''}" data-status="${statusVal}" ${isSelected ? 'selected' : ''}>
+            ${p.no_urut || p.no ? (p.no_urut || p.no) + '. ' : ''}${p.nama} (${p.jabatan || '-'})
           </option>
         `;
       });
       signPetugas.innerHTML = petHtml;
+      syncEnhancedSelect(signPetugas);
+      syncTpPolOfficerToSheet();
+    }
+  };
 
-      const selOpt = signPetugas.options[signPetugas.selectedIndex] || signPetugas.options[0];
-      if (selOpt) {
-        const petName = selOpt.value;
-        const petNip = selOpt.getAttribute('data-nip') || '';
-        const petLabel = selOpt.getAttribute('data-label') || 'NIP';
-        const petJabatan = selOpt.getAttribute('data-jabatan') || '';
-        const petStatus = selOpt.getAttribute('data-status') || '';
-
-        if (sigPetugasName) sigPetugasName.textContent = petName;
-        if (tpPolMetaName) tpPolMetaName.textContent = petName;
-        if (tpPolMetaNip) tpPolMetaNip.textContent = petNip;
-        if (sigPetugasNip) sigPetugasNip.textContent = (petNip && petNip !== '-' ? `${petLabel}. ${petNip}` : '-');
-        if (tpPolMetaIdLabel) tpPolMetaIdLabel.textContent = petLabel;
-        if (tpPolMetaJabatan) tpPolMetaJabatan.textContent = petJabatan;
-        if (tpPolMetaStatus) tpPolMetaStatus.textContent = petStatus;
+  // Populate TP POL Signature Dropdowns from Live Cloud DB Accounts & Roles
+  const populateTpPolSignatureDropdowns = async (staffListParam) => {
+    let staffList = Array.isArray(staffListParam) && staffListParam.length > 0 ? staffListParam : [];
+    if (staffList.length === 0) {
+      try {
+        staffList = await CloudflareDB.fetchUsers();
+      } catch (e) {
+        staffList = window.DAFTAR_PEGAWAI || DAFTAR_PEGAWAI;
       }
     }
+    if (!Array.isArray(staffList) || staffList.length === 0) {
+      staffList = window.DAFTAR_PEGAWAI || DAFTAR_PEGAWAI;
+    }
+    applyTpPolSignatureStaffList(staffList);
   };
 
   window.populateTpPolSignatureDropdowns = populateTpPolSignatureDropdowns;
@@ -4653,38 +4880,88 @@ document.addEventListener('DOMContentLoaded', () => {
 
   if (signPetugas && sigPetugasName && tpPolMetaName) {
     signPetugas.addEventListener('change', () => {
-      const opt = signPetugas.options[signPetugas.selectedIndex];
-      if (!opt) return;
-      const petName = opt.value || opt.text.split('(')[0].replace(/^\d+\.\s*/, '').trim();
-      const petNip = opt.getAttribute('data-nip') || '';
-      const petLabel = opt.getAttribute('data-label') || 'NIP';
-      const petJabatan = opt.getAttribute('data-jabatan') || '';
-      const petStatus = opt.getAttribute('data-status') || '';
-
-      sigPetugasName.textContent = petName;
-      tpPolMetaName.textContent = petName;
-
-      if (tpPolMetaNip) tpPolMetaNip.textContent = petNip;
-      if (sigPetugasNip) sigPetugasNip.textContent = (petNip && petNip !== '-' ? `${petLabel}. ${petNip}` : '-');
-      if (profNip) profNip.value = petNip;
-      if (tpPolMetaIdLabel) tpPolMetaIdLabel.textContent = petLabel;
-      if (tpPolMetaJabatan) tpPolMetaJabatan.textContent = petJabatan;
-      if (profJabatan) profJabatan.value = petJabatan;
-      if (tpPolMetaStatus) tpPolMetaStatus.textContent = petStatus;
-      if (profStatus) profStatus.value = petStatus;
-
-      loadAndApplyTpPolData();
-      if (typeof window.renderEvidenceList === 'function') {
-        window.renderEvidenceList();
+      if (!isTpPolPrivilegedViewer()) {
+        applyTpPolSignatureStaffList(window.DAFTAR_PEGAWAI || DAFTAR_PEGAWAI);
+        if (typeof showToast === 'function') {
+          showToast('🔒 Akses Terbatas: Hanya Admin dan PJ Klaster yang dapat melihat/mengisi Jaspel petugas lain.', 'warn');
+        }
+        return;
       }
+      signPetugas.dataset.userSelected = 'true';
+      syncTpPolOfficerToSheet();
     });
   }
 
-  // Initial populate of TP POL Signatures from Cloud DB
-  populateTpPolSignatureDropdowns();
+  // Modal Ubah Profil Pegawai (TP POL)
+  const openProfilePegawaiModal = () => {
+    const activeOfficer = getTpPolActiveOfficer();
+    const savedProfile = getTpPolSavedProfile(activeOfficer.nip, activeOfficer.nama);
+    if (profNama) profNama.value = (tpPolMetaName && tpPolMetaName.textContent !== '-' ? tpPolMetaName.textContent : activeOfficer.nama) || '';
+    if (profJabatan) profJabatan.value = (tpPolMetaJabatan && tpPolMetaJabatan.textContent !== '-' ? tpPolMetaJabatan.textContent : activeOfficer.jabatan) || '';
+    if (profPendidikan) profPendidikan.value = (savedProfile && savedProfile.pendidikan) || (tpPolMetaPendidikan && tpPolMetaPendidikan.textContent !== '-' ? tpPolMetaPendidikan.textContent : '') || '';
+    if (profStatus) profStatus.value = (tpPolMetaStatus && tpPolMetaStatus.textContent !== '-' ? tpPolMetaStatus.textContent : activeOfficer.status) || 'BLUD';
+    if (profNip) profNip.value = (tpPolMetaNip && tpPolMetaNip.textContent !== '-' ? tpPolMetaNip.textContent : activeOfficer.nip) || '';
+    if (modalProfilePegawai) modalProfilePegawai.classList.add('active');
+  };
+
+  const closeProfilePegawaiModal = () => {
+    if (modalProfilePegawai) modalProfilePegawai.classList.remove('active');
+  };
+
+  if (btnOpenProfileModal) btnOpenProfileModal.addEventListener('click', openProfilePegawaiModal);
+  if (closeProfileModal) closeProfileModal.addEventListener('click', closeProfilePegawaiModal);
+  if (btnCancelProfile) btnCancelProfile.addEventListener('click', closeProfilePegawaiModal);
+  if (modalProfilePegawai) {
+    modalProfilePegawai.addEventListener('click', (e) => {
+      if (e.target === modalProfilePegawai) closeProfilePegawaiModal();
+    });
+  }
+  if (profilePegawaiForm) {
+    profilePegawaiForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const activeOfficer = getTpPolActiveOfficer();
+      if (!isTpPolPrivilegedViewer() && !isTpPolSameUser(activeOfficer.nama, activeOfficer.nip)) {
+        if (typeof showToast === 'function') {
+          showToast('⛔ Akses Ditolak: Anda hanya dapat mengubah profil Jaspel milik sendiri!', 'error');
+        }
+        closeProfilePegawaiModal();
+        return;
+      }
+      const newProfile = {
+        nama: profNama ? profNama.value.trim() : activeOfficer.nama,
+        jabatan: profJabatan ? profJabatan.value.trim() : activeOfficer.jabatan,
+        pendidikan: profPendidikan ? profPendidikan.value.trim() : '-',
+        status: profStatus ? profStatus.value : activeOfficer.status,
+        nip: profNip ? profNip.value.trim() : activeOfficer.nip
+      };
+      try {
+        localStorage.setItem(`SICEKAS_TPPOL_PROFILE_${getTpPolOfficerIdKey(activeOfficer.nip, activeOfficer.nama)}`, JSON.stringify(newProfile));
+      } catch (err) {}
+      if (tpPolMetaName && newProfile.nama) tpPolMetaName.textContent = newProfile.nama;
+      if (sigPetugasName && newProfile.nama) sigPetugasName.textContent = newProfile.nama;
+      if (tpPolMetaJabatan && newProfile.jabatan) tpPolMetaJabatan.textContent = newProfile.jabatan;
+      if (tpPolMetaPendidikan) tpPolMetaPendidikan.textContent = newProfile.pendidikan || '-';
+      if (tpPolMetaStatus && newProfile.status) tpPolMetaStatus.textContent = newProfile.status;
+      if (tpPolMetaNip && newProfile.nip) tpPolMetaNip.textContent = newProfile.nip;
+      if (sigPetugasNip && newProfile.nip) {
+        const labelTxt = tpPolMetaIdLabel ? tpPolMetaIdLabel.textContent : activeOfficer.label;
+        sigPetugasNip.textContent = newProfile.nip !== '-' ? `${labelTxt}. ${newProfile.nip}` : '-';
+      }
+      closeProfilePegawaiModal();
+      if (typeof showToast === 'function') showToast('✓ Profil pegawai TP POL diperbarui!', 'success');
+    });
+  }
 
   // Save TP POL Data (Cloudflare D1 + Local Storage Sync)
   const executeSaveTpPol = async (targetBtn) => {
+    const activeOfficer = getTpPolActiveOfficer();
+    if (!isTpPolPrivilegedViewer() && !isTpPolSameUser(activeOfficer.nama, activeOfficer.nip)) {
+      if (typeof showToast === 'function') {
+        showToast('⛔ Akses Ditolak: Anda hanya dapat mengisi atau menyimpan Jaspel milik Anda sendiri!', 'error');
+      }
+      return;
+    }
+
     const month = parseInt(tppolMonth ? tppolMonth.value : '8', 10);
     const year = parseInt(tppolYear ? tppolYear.value : '2026', 10);
     const monthName = MONTH_NAMES[month - 1];
@@ -4692,11 +4969,8 @@ document.addEventListener('DOMContentLoaded', () => {
     const formData = collectTpPolFormData();
 
     // 1. Immediately persist to localStorage draft
-    const opt = signPetugas ? signPetugas.options[signPetugas.selectedIndex] : null;
-    const nip = opt ? (opt.getAttribute('data-nip') || '') : '';
-    const cleanNip = nip.replace(/[\s.]+/g, '');
-    const pName = signPetugas ? signPetugas.value : 'default';
-    const draftKey = `SICEKAS_TPPOL_DRAFT_${year}_${month}_${cleanNip || encodeURIComponent(pName)}`;
+    const idKey = getTpPolOfficerIdKey(activeOfficer.nip, activeOfficer.nama);
+    const draftKey = `SICEKAS_TPPOL_DRAFT_${year}_${month}_${idKey}`;
     try {
       localStorage.setItem(draftKey, JSON.stringify(formData));
     } catch (e) {}
@@ -4705,6 +4979,7 @@ document.addEventListener('DOMContentLoaded', () => {
     let cloudSaved = false;
     let cloudMsg = '';
     try {
+      const u = window.CURRENT_USER || (typeof CURRENT_USER !== 'undefined' ? CURRENT_USER : {});
       const payload = {
         id: formData.id,
         bulan: formData.bulan,
@@ -4713,7 +4988,8 @@ document.addEventListener('DOMContentLoaded', () => {
         petugas_nama: formData.petugas_nama,
         petugas_jabatan: formData.petugas_jabatan,
         total_skor: parseFloat(formData.total_skor) || 95.0,
-        form_data: formData
+        form_data: formData,
+        actor: u ? { username: u.username || '', nip: u.nip || '', nama: u.nama || '' } : null
       };
 
       const res = await fetch('/api/tppol/save', {
@@ -4721,12 +4997,15 @@ document.addEventListener('DOMContentLoaded', () => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)
       });
-      if (res.ok) {
-        const resJson = await res.json();
-        if (resJson.success) {
-          cloudSaved = true;
-          cloudMsg = resJson.message || 'Scoring TP POL berhasil disimpan ke Cloudflare D1!';
+      const resJson = await res.json().catch(() => ({}));
+      if (res.ok && resJson.success) {
+        cloudSaved = true;
+        cloudMsg = resJson.message || 'Scoring TP POL berhasil disimpan ke Cloudflare D1!';
+      } else if (res.status === 403) {
+        if (typeof showToast === 'function') {
+          showToast(`⛔ ${resJson.error || 'Akses ditolak!'}`, 'error');
         }
+        return;
       }
     } catch (err) {
       console.warn('[TPPOL SAVE] Cloud save error:', err);
@@ -4926,6 +5205,7 @@ document.addEventListener('DOMContentLoaded', () => {
       groupCustomKeterangan.style.display = evidenceKeteranganSelect.value === '__custom__' ? 'block' : 'none';
     }
   };
+  window.populateEvidenceKeteranganOptions = populateEvidenceKeteranganOptions;
 
   if (evidenceKeteranganSelect) {
     evidenceKeteranganSelect.addEventListener('change', () => {
@@ -5044,7 +5324,8 @@ document.addEventListener('DOMContentLoaded', () => {
   // Open Modal Handler
   if (btnUploadEvidence && modalEvidenceUpload) {
     btnUploadEvidence.addEventListener('click', () => {
-      const activePetugasName = signPetugas ? signPetugas.value : 'Mochamad Fauzie, S.Gz';
+      const activeOfficer = getTpPolActiveOfficer();
+      const activePetugasName = activeOfficer.nama || '-';
       const mIdx = parseInt(tppolMonth ? tppolMonth.value : '8', 10);
       const mName = MONTH_NAMES[mIdx - 1] || 'Agustus';
       const yVal = tppolYear ? tppolYear.value : '2026';
@@ -5072,13 +5353,11 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // Evidence Key Generator
   const getEvidenceStorageKey = () => {
-    const opt = signPetugas ? signPetugas.options[signPetugas.selectedIndex] : null;
-    const nip = opt ? (opt.getAttribute('data-nip') || '') : '';
-    const cleanNip = nip.replace(/[\s.]+/g, '');
-    const pName = signPetugas ? signPetugas.value : 'default';
+    const activeOfficer = getTpPolActiveOfficer();
+    const idKey = getTpPolOfficerIdKey(activeOfficer.nip, activeOfficer.nama);
     const mVal = tppolMonth ? tppolMonth.value : '8';
     const yVal = tppolYear ? tppolYear.value : '2026';
-    return `SICEKAS_EVIDENCE_${yVal}_${mVal}_${cleanNip || encodeURIComponent(pName)}`;
+    return `SICEKAS_EVIDENCE_${yVal}_${mVal}_${idKey}`;
   };
 
   const loadEvidenceList = () => {
@@ -5093,10 +5372,14 @@ document.addEventListener('DOMContentLoaded', () => {
   // Background Cloud Synchronizer
   const syncEvidenceToCloud = async (list) => {
     try {
-      const opt = signPetugas ? signPetugas.options[signPetugas.selectedIndex] : null;
-      const nip = opt ? (opt.getAttribute('data-nip') || '') : '';
-      const pName = signPetugas ? signPetugas.value : (tpPolMetaName ? tpPolMetaName.textContent : '');
-      const pJab = tpPolMetaJabatan ? tpPolMetaJabatan.textContent : 'Petugas Puskesmas';
+      const activeOfficer = getTpPolActiveOfficer();
+      if (!isTpPolPrivilegedViewer() && !isTpPolSameUser(activeOfficer.nama, activeOfficer.nip)) {
+        return;
+      }
+      const u = window.CURRENT_USER || (typeof CURRENT_USER !== 'undefined' ? CURRENT_USER : {});
+      const nip = activeOfficer.nip;
+      const pName = activeOfficer.nama;
+      const pJab = (tpPolMetaJabatan && tpPolMetaJabatan.textContent !== '-' ? tpPolMetaJabatan.textContent : activeOfficer.jabatan) || 'Petugas Puskesmas';
       const mVal = parseInt(tppolMonth ? tppolMonth.value : '8', 10);
       const yVal = parseInt(tppolYear ? tppolYear.value : '2026', 10);
 
@@ -5109,7 +5392,8 @@ document.addEventListener('DOMContentLoaded', () => {
           petugas_nip: nip,
           petugas_nama: pName,
           petugas_jabatan: pJab,
-          evidenceList: list
+          evidenceList: list,
+          actor: u ? { username: u.username || '', nip: u.nip || '', nama: u.nama || '' } : null
         })
       });
     } catch (e) {
@@ -5122,15 +5406,19 @@ document.addEventListener('DOMContentLoaded', () => {
     if (isFetchingCloudEvidence) return;
     isFetchingCloudEvidence = true;
     try {
-      const opt = signPetugas ? signPetugas.options[signPetugas.selectedIndex] : null;
-      const nip = opt ? (opt.getAttribute('data-nip') || '') : '';
+      const activeOfficer = getTpPolActiveOfficer();
+      const u = window.CURRENT_USER || (typeof CURRENT_USER !== 'undefined' ? CURRENT_USER : {});
+      const nip = activeOfficer.nip;
       const mVal = parseInt(tppolMonth ? tppolMonth.value : '8', 10);
       const yVal = parseInt(tppolYear ? tppolYear.value : '2026', 10);
 
-      const optName = signPetugas ? signPetugas.value : (tpPolMetaName ? tpPolMetaName.textContent : '');
+      const optName = activeOfficer.nama;
       const queryParams = new URLSearchParams({ bulan: mVal, tahun: yVal });
-      if (nip) queryParams.append('nip', nip);
+      if (nip && nip !== '-') queryParams.append('nip', nip);
       if (optName) queryParams.append('nama', optName);
+      if (u.username) queryParams.append('actor_username', u.username);
+      if (u.nip) queryParams.append('actor_nip', u.nip);
+      if (u.nama) queryParams.append('actor_nama', u.nama);
       const res = await fetch(`/api/tppol/evidence?${queryParams.toString()}`);
       if (res.ok) {
         const json = await res.json();
@@ -5238,6 +5526,12 @@ document.addEventListener('DOMContentLoaded', () => {
     if (!skipCloudFetch) fetchCloudEvidenceAndMerge();
   };
   window.renderEvidenceList = renderEvidenceList;
+
+  // Initial synchronous render & Cloud D1 refresh for TP POL signatures, form & evidence
+  if (Array.isArray(DAFTAR_PEGAWAI) && DAFTAR_PEGAWAI.length > 0) {
+    applyTpPolSignatureStaffList(DAFTAR_PEGAWAI);
+  }
+  populateTpPolSignatureDropdowns();
 
   // Floating Evidence Popover Controller
   const btnToggleEvidencePopover = document.getElementById('btnToggleEvidencePopover');
@@ -5521,13 +5815,16 @@ document.addEventListener('DOMContentLoaded', () => {
         return;
       }
 
-      let loggedInUser = {};
-      try {
-        loggedInUser = JSON.parse(localStorage.getItem('SICEKAS_CURRENT_USER') || '{}');
-      } catch (e) {}
+      const activeOfficer = getTpPolActiveOfficer();
+      if (!isTpPolPrivilegedViewer() && !isTpPolSameUser(activeOfficer.nama, activeOfficer.nip)) {
+        if (typeof showToast === 'function') {
+          showToast('⛔ Akses Ditolak: Anda hanya dapat mengunggah bukti dukung Jaspel milik sendiri!', 'error');
+        }
+        return;
+      }
 
-      const activePetugasName = signPetugas ? signPetugas.value : (loggedInUser.nama || 'Mochamad Fauzie, S.Gz');
-      const activePetugasNip = (signPetugas && signPetugas.options[signPetugas.selectedIndex]?.getAttribute('data-nip')) || loggedInUser.nip || '';
+      const activePetugasName = activeOfficer.nama;
+      const activePetugasNip = activeOfficer.nip;
       const mIdx = parseInt(tppolMonth ? tppolMonth.value : '8', 10);
       const mName = MONTH_NAMES[mIdx - 1] || 'Agustus';
       const yVal = tppolYear ? tppolYear.value : '2026';

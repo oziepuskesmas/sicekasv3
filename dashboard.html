@@ -1108,27 +1108,27 @@
                       <div class="meta-exact-row">
                         <span class="meta-exact-label">Nama</span>
                         <span class="meta-exact-sep">:</span>
-                        <span class="meta-exact-val" id="tpPolMetaName">Mochamad Fauzie, S.Gz</span>
+                        <span class="meta-exact-val" id="tpPolMetaName">-</span>
                       </div>
                       <div class="meta-exact-row">
                         <span class="meta-exact-label">Jabatan</span>
                         <span class="meta-exact-sep">:</span>
-                        <span class="meta-exact-val" id="tpPolMetaJabatan">Nutrisionis</span>
+                        <span class="meta-exact-val" id="tpPolMetaJabatan">-</span>
                       </div>
                       <div class="meta-exact-row">
                         <span class="meta-exact-label">Pendidikan</span>
                         <span class="meta-exact-sep">:</span>
-                        <span class="meta-exact-val" id="tpPolMetaPendidikan">S1-Ilmu Gizi</span>
+                        <span class="meta-exact-val" id="tpPolMetaPendidikan">-</span>
                       </div>
                       <div class="meta-exact-row">
                         <span class="meta-exact-label">Status Pegawai</span>
                         <span class="meta-exact-sep">:</span>
-                        <span class="meta-exact-val" id="tpPolMetaStatus">BLUD</span>
+                        <span class="meta-exact-val" id="tpPolMetaStatus">-</span>
                       </div>
                       <div class="meta-exact-row">
-                        <span class="meta-exact-label" id="tpPolMetaIdLabel">NRP</span>
+                        <span class="meta-exact-label" id="tpPolMetaIdLabel">NIP</span>
                         <span class="meta-exact-sep">:</span>
-                        <span class="meta-exact-val" id="tpPolMetaNip">873.3204.16.02.008</span>
+                        <span class="meta-exact-val" id="tpPolMetaNip">-</span>
                       </div>
                       <div class="meta-dotted-divider"></div>
                     </div>
@@ -1179,8 +1179,8 @@
                       <div class="sig-exact-col">
                         <p class="sig-exact-title"><strong>Petugas Yang Dinilai</strong></p>
                         <div class="sig-exact-space"></div>
-                        <p class="sig-exact-name" id="sigPetugasName">Mochamad Fauzie, S.Gz</p>
-                        <p class="sig-exact-nip" id="sigPetugasNip">NRP. 873.3204.16.02.008</p>
+                        <p class="sig-exact-name" id="sigPetugasName">-</p>
+                        <p class="sig-exact-nip" id="sigPetugasNip">-</p>
                       </div>
                     </div>
 
@@ -1309,10 +1309,13 @@
                 </div>
 
                 <div class="sppd-field" style="margin-top: 10px;">
-                  <label for="signPetugas">Petugas Yang Dinilai</label>
+                  <label for="signPetugas" style="display:flex; align-items:center; justify-content:space-between; gap:6px;">
+                    <span>Petugas Yang Dinilai</span>
+                    <span id="tppolPetugasAccessBadge" style="display:none; font-size:10px; font-weight:700; color:#f59e0b; background:rgba(245,158,11,0.14); border:1px solid rgba(245,158,11,0.35); padding:2px 7px; border-radius:999px;">🔒 Jaspel Pribadi</span>
+                  </label>
                   <div class="select-wrapper">
                     <select id="signPetugas" class="sppd-input-styled">
-                      <option value="Mochamad Fauzie, S.Gz" data-nip="873.3204.16.02.008" data-label="NRP" data-jabatan="Nutrisionis" data-status="BLUD" selected>28. Mochamad Fauzie, S.Gz (Nutrisionis)</option>
+                      <option value="">Memuat data petugas...</option>
                     </select>
                   </div>
                 </div>
@@ -4415,21 +4418,21 @@
         <div class="input-group">
           <label for="profNama">Nama Lengkap &amp; Gelar</label>
           <div class="input-wrapper">
-            <input type="text" id="profNama" value="Mochamad Fauzie, S.Gz" required>
+            <input type="text" id="profNama" value="" required>
           </div>
         </div>
 
         <div class="input-group">
           <label for="profJabatan">Jabatan</label>
           <div class="input-wrapper">
-            <input type="text" id="profJabatan" value="Nutrisionis" required>
+            <input type="text" id="profJabatan" value="" required>
           </div>
         </div>
 
         <div class="input-group">
           <label for="profPendidikan">Pendidikan Terakhir</label>
           <div class="input-wrapper">
-            <input type="text" id="profPendidikan" value="S1-Ilmu Gizi" required>
+            <input type="text" id="profPendidikan" value="" placeholder="Contoh: D3 Kebidanan / S1 Keperawatan / Profesi Dokter" required>
           </div>
         </div>
 
@@ -4448,7 +4451,7 @@
         <div class="input-group">
           <label for="profNip">NIP / Identitas Pegawai</label>
           <div class="input-wrapper">
-            <input type="text" id="profNip" value="873.3204.16.02.008" required>
+            <input type="text" id="profNip" value="" required>
           </div>
         </div>
 
@@ -5283,6 +5286,6 @@
   </div>
 
   <script src="sppd_assets.js"></script>
-  <script src="dashboard.js?v=116"></script>
+  <script src="dashboard.js?v=117"></script>
 </body>
 </html>

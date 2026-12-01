@@ -1409,12 +1409,84 @@ async function handleApiRequest(request, env, ctx) {
     // ------------------------------------------------------------------------
     // 6. TP POL JASPEL (/api/tppol, /api/tppol/save, /api/tppol/evidence)
     // ------------------------------------------------------------------------
+    const authorizeTpPolActor = async (actor, targets = []) => {
+      if (!actor || (!actor.username && !actor.nip && !actor.nama)) {
+        return { allowed: true };
+      }
+      const aUser = String(actor.username || '').trim().toLowerCase();
+      const aNip = String(actor.nip || '').trim();
+      const aNama = String(actor.nama || '').trim().toLowerCase();
+
+      let dbUser = null;
+      try {
+        if (aUser) {
+          dbUser = await db.prepare('SELECT username, nip, nama, role FROM users WHERE LOWER(username) = ? LIMIT 1').bind(aUser).first();
+        }
+        if (!dbUser && aNip && aNip !== '-') {
+          dbUser = await db.prepare('SELECT username, nip, nama, role FROM users WHERE nip = ? LIMIT 1').bind(aNip).first();
+        }
+        if (!dbUser && aNama) {
+          dbUser = await db.prepare('SELECT username, nip, nama, role FROM users WHERE LOWER(nama) = ? LIMIT 1').bind(aNama).first();
+        }
+      } catch (e) {}
+
+      if (!dbUser) {
+        const seedMatch = OFFICIAL_39_USERS.find(u =>
+          (aUser && u[1].toLowerCase() === aUser) ||
+          (aNip && aNip !== '-' && u[3] === aNip) ||
+          (aNama && u[5].toLowerCase() === aNama)
+        );
+        if (seedMatch) {
+          dbUser = { username: seedMatch[1], nip: seedMatch[3], nama: seedMatch[5], role: seedMatch[8] };
+        }
+      }
+
+      if (!dbUser) {
+        return { allowed: false, error: 'Akses Ditolak: Akun petugas tidak terverifikasi.' };
+      }
+
+      const roleLower = String(dbUser.role || '').toLowerCase();
+      const unameLower = String(dbUser.username || '').toLowerCase();
+      if (roleLower.includes('admin') || roleLower.includes('pj klaster') || unameLower === 'ozie' || unameLower === 'admin') {
+        return { allowed: true, user: dbUser };
+      }
+
+      const cleanTitle = (s) => String(s || '').toLowerCase().replace(/^\d+\.\s*/, '').split('(')[0].replace(/^(dr\.|drg\.|h\.|hj\.)\s*/i, '').trim();
+      const uNipClean = String(dbUser.nip || '').replace(/[^a-zA-Z0-9]/g, '').toLowerCase();
+      const uNamaClean = cleanTitle(dbUser.nama);
+
+      for (const t of targets) {
+        const tNipRaw = String(t.nip || '').trim();
+        const tNipClean = tNipRaw.replace(/[^a-zA-Z0-9]/g, '').toLowerCase();
+        const tNamaClean = cleanTitle(t.nama);
+        const nipMatch = (uNipClean && uNipClean !== '-' && String(dbUser.nip || '').trim() !== '-' && tNipRaw !== '-' && tNipClean && tNipClean === uNipClean);
+        const namaMatch = (uNamaClean && tNamaClean && (tNamaClean === uNamaClean || tNamaClean.includes(uNamaClean) || uNamaClean.includes(tNamaClean)));
+        if (!nipMatch && !namaMatch) {
+          return { allowed: false, error: 'Akses Ditolak: Hanya Admin dan PJ Klaster yang dapat mengakses atau mengubah Jaspel petugas lain!' };
+        }
+      }
+      return { allowed: true, user: dbUser };
+    };
+
     if (pathname === '/api/tppol' && method === 'GET') {
       try {
         const bulan = url.searchParams.get('bulan');
         const tahun = url.searchParams.get('tahun');
         const nip = url.searchParams.get('nip');
         const nama = url.searchParams.get('nama');
+        const actorUser = url.searchParams.get('actor_username') || '';
+        const actorNip = url.searchParams.get('actor_nip') || '';
+        const actorNama = url.searchParams.get('actor_nama') || '';
+
+        if (actorUser || actorNip || actorNama) {
+          const authRes = await authorizeTpPolActor(
+            { username: actorUser, nip: actorNip, nama: actorNama },
+            [{ nip: nip || '', nama: nama || '' }]
+          );
+          if (!authRes.allowed) {
+            return jsonResponse({ success: false, error: authRes.error }, 403);
+          }
+        }
 
         let query = 'SELECT * FROM tppol_jaspel WHERE 1=1';
         const params = [];
@@ -1452,6 +1524,13 @@ async function handleApiRequest(request, env, ctx) {
     if (pathname === '/api/tppol/save' && method === 'POST') {
       try {
         const item = await request.json();
+        const authRes = await authorizeTpPolActor(item.actor, [{
+          nip: item.petugas_nip || item.nip || '',
+          nama: item.petugas_nama || item.nama || ''
+        }]);
+        if (!authRes.allowed) {
+          return jsonResponse({ success: false, error: authRes.error }, 403);
+        }
         const nipClean = String(item.petugas_nip || item.nip || '').replace(/[\s.]+/g, '');
         const id = item.id || `tppol-${nipClean || 'user'}-${item.bulan || '0'}-${item.tahun || '2026'}`;
         const bulan = parseInt(item.bulan) || (new Date().getMonth() + 1);
@@ -1571,6 +1650,19 @@ async function handleApiRequest(request, env, ctx) {
         const tahun = parseInt(url.searchParams.get('tahun')) || new Date().getFullYear();
         const nip = url.searchParams.get('nip') || '';
         const nama = url.searchParams.get('nama') || '';
+        const actorUser = url.searchParams.get('actor_username') || '';
+        const actorNip = url.searchParams.get('actor_nip') || '';
+        const actorNama = url.searchParams.get('actor_nama') || '';
+
+        if (actorUser || actorNip || actorNama) {
+          const authRes = await authorizeTpPolActor(
+            { username: actorUser, nip: actorNip, nama: actorNama },
+            [{ nip, nama }]
+          );
+          if (!authRes.allowed) {
+            return jsonResponse({ success: false, error: authRes.error }, 403);
+          }
+        }
         const cleanNip = nip.replace(/[\s.]+/g, '');
 
         let query = 'SELECT form_data FROM tppol_jaspel WHERE bulan = ? AND tahun = ?';
@@ -1608,6 +1700,11 @@ async function handleApiRequest(request, env, ctx) {
         const nip = body.petugas_nip || body.nip || '';
         const cleanNip = nip.replace(/[\s.]+/g, '');
         const nama = body.petugas_nama || body.nama || '';
+
+        const authRes = await authorizeTpPolActor(body.actor, [{ nip, nama }]);
+        if (!authRes.allowed) {
+          return jsonResponse({ success: false, error: authRes.error }, 403);
+        }
         const jabatan = body.petugas_jabatan || body.jabatan || 'Petugas Puskesmas';
         const evidenceList = Array.isArray(body.evidenceList) ? body.evidenceList : [];
 
