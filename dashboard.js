@@ -8245,7 +8245,7 @@ document.addEventListener('DOMContentLoaded', () => {
       if (lptSheetDoc) lptSheetDoc.style.display = 'none';
       if (dokSheetDoc) dokSheetDoc.style.display = 'none';
 
-      const part = sppdDisplayPart ? sppdDisplayPart.value : 'both';
+      const part = sppdDisplayPart ? sppdDisplayPart.value : 'front';
       if (part === 'both') {
         if (sppdSheetDepan) sppdSheetDepan.style.display = 'block';
         if (sppdSheetBelakang) sppdSheetBelakang.style.display = 'block';
@@ -9892,7 +9892,7 @@ document.addEventListener('DOMContentLoaded', () => {
     btnPrintSppdLpt.addEventListener('click', () => {
       printIsolatedDocument(
         sppdLptSelectForm ? sppdLptSelectForm.value : 'sppd',
-        sppdDisplayPart ? sppdDisplayPart.value : 'both'
+        sppdDisplayPart ? sppdDisplayPart.value : 'front'
       );
     });
   }
@@ -9900,13 +9900,14 @@ document.addEventListener('DOMContentLoaded', () => {
     btnDownloadPdfSppdLpt.addEventListener('click', () => {
       exportDirectA4Pdf(
         sppdLptSelectForm ? sppdLptSelectForm.value : 'sppd',
-        sppdDisplayPart ? sppdDisplayPart.value : 'both'
+        sppdDisplayPart ? sppdDisplayPart.value : 'front'
       );
     });
   }
 
   // Initial Sync & Display
   syncSppdLptData();
+  updateFormDisplay();
   for (let i = 1; i <= 5; i++) syncLptOfficer(i);
   updateLptPetugasVisibility();
   renderLptTable();
