@@ -18277,3 +18277,211 @@ body.theme-light #viewBeranda .beranda-rail-kpi.is-teal {
   background: rgba(15, 118, 110, 0.06);
   border-color: rgba(15, 118, 110, 0.22);
 }
+
+/* ==========================================================================
+   TP POL & SPPD/LPT UI HARMONIZATION — CLINICAL SLATE & CIVIC TEAL
+   (Pratinjau / A4 preview sheets are intentionally left untouched)
+   ========================================================================== */
+#viewTpPol,
+#viewSppdLpt {
+  --studio-panel: #111827;
+  --studio-panel-elev: #192234;
+  --studio-hairline: rgba(148, 163, 184, 0.16);
+  --studio-ink: #f8fafc;
+  --studio-muted: #94a3b8;
+  --studio-teal: #2dd4bf;
+  --studio-sky: #38bdf8;
+}
+
+#viewTpPol .sppd-studio-header,
+#viewSppdLpt .sppd-studio-header {
+  background: var(--studio-panel);
+  border: 1px solid var(--studio-hairline);
+  border-radius: 14px;
+  padding: 20px 24px;
+  margin-bottom: 18px;
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+#viewTpPol .sppd-studio-header::before,
+#viewSppdLpt .sppd-studio-header::before {
+  display: none;
+}
+
+#viewTpPol .sppd-studio-icon,
+#viewSppdLpt .sppd-studio-icon {
+  width: 48px;
+  height: 48px;
+  border-radius: 12px;
+  background: rgba(45, 212, 191, 0.12);
+  border: 1px solid rgba(45, 212, 191, 0.28);
+  color: var(--studio-teal);
+  box-shadow: none;
+}
+
+#viewTpPol .sppd-studio-title,
+#viewSppdLpt .sppd-studio-title {
+  font-size: 19px;
+  font-weight: 700;
+  color: var(--studio-ink);
+}
+
+#viewTpPol .sppd-studio-subtitle,
+#viewSppdLpt .sppd-studio-subtitle {
+  font-size: 13px;
+  color: var(--studio-muted);
+}
+
+#viewTpPol .sppd-header-badge,
+#viewSppdLpt .sppd-header-badge {
+  background: rgba(56, 189, 248, 0.12);
+  border: 1px solid rgba(56, 189, 248, 0.28);
+  color: var(--studio-sky);
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 3px 9px;
+  border-radius: 6px;
+}
+
+#viewTpPol .sppd-tag-item,
+#viewSppdLpt .sppd-tag-item {
+  background: var(--studio-panel-elev);
+  border: 1px solid var(--studio-hairline);
+  color: var(--studio-muted);
+  font-size: 11.5px;
+}
+
+#viewTpPol .sppd-btn-hero,
+#viewSppdLpt .sppd-btn-hero {
+  background: var(--studio-panel-elev);
+  border: 1px solid var(--studio-hairline);
+  color: var(--studio-ink);
+  border-radius: 9px;
+  box-shadow: none;
+  font-size: 13px;
+  font-weight: 600;
+  padding: 9px 14px;
+}
+
+#viewTpPol .sppd-btn-hero:hover,
+#viewSppdLpt .sppd-btn-hero:hover {
+  border-color: rgba(45, 212, 191, 0.45);
+  background: rgba(45, 212, 191, 0.1);
+  transform: none;
+}
+
+#viewSppdLpt #btnSaveSppdLpt,
+#viewTpPol #btnQuickSaveTpPol {
+  background: rgba(45, 212, 191, 0.14) !important;
+  border: 1px solid rgba(45, 212, 191, 0.42) !important;
+  color: var(--studio-teal) !important;
+  box-shadow: none !important;
+}
+
+#viewSppdLpt #btnSaveSppdLpt:hover,
+#viewTpPol #btnQuickSaveTpPol:hover {
+  background: rgba(45, 212, 191, 0.22) !important;
+  border-color: var(--studio-teal) !important;
+}
+
+#viewTpPol .sppd-preview-header-bar,
+#viewSppdLpt .sppd-preview-header-bar {
+  background: var(--studio-panel);
+  border: 1px solid var(--studio-hairline);
+  border-radius: 12px;
+  box-shadow: none;
+}
+
+#viewSppdLpt .sppd-customizer-toolbar {
+  background: var(--studio-panel);
+  border: 1px solid var(--studio-hairline);
+  border-radius: 12px;
+  box-shadow: none;
+}
+
+#viewTpPol .sppd-config-card,
+#viewSppdLpt .sppd-config-card,
+#viewTpPol .tppol-card {
+  background: var(--studio-panel);
+  border: 1px solid var(--studio-hairline);
+  border-radius: 14px;
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+#viewTpPol .tppol-card-header {
+  border-bottom: 1px solid var(--studio-hairline);
+  color: var(--studio-ink);
+}
+
+#viewTpPol .sppd-section-label,
+#viewSppdLpt .sppd-section-label {
+  color: var(--studio-teal);
+  font-size: 12.5px;
+  letter-spacing: 0.02em;
+  text-transform: none;
+}
+
+#viewTpPol .sppd-field label,
+#viewSppdLpt .sppd-field label,
+#viewTpPol .tppol-label {
+  color: var(--studio-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+#viewTpPol .sppd-input-styled,
+#viewSppdLpt .sppd-input-styled,
+#viewTpPol .tppol-select-lg {
+  background: var(--studio-panel-elev);
+  border: 1px solid var(--studio-hairline);
+  color: var(--studio-ink);
+  border-radius: 9px;
+}
+
+#viewTpPol .sppd-input-styled:focus,
+#viewSppdLpt .sppd-input-styled:focus,
+#viewTpPol .tppol-select-lg:focus {
+  border-color: var(--studio-teal);
+  box-shadow: 0 0 0 2px rgba(45, 212, 191, 0.16);
+}
+
+#viewSppdLpt .sppd-pengikut-item-row {
+  background: var(--studio-panel-elev) !important;
+  border: 1px solid var(--studio-hairline) !important;
+  border-radius: 10px !important;
+}
+
+#viewSppdLpt .sppd-template-box,
+#viewSppdLpt .lpt-template-box,
+#viewSppdLpt .dok-template-box {
+  background: var(--studio-panel-elev) !important;
+  border: 1px solid var(--studio-hairline) !important;
+  border-radius: 12px !important;
+}
+
+/* Light Mode Parity for TP POL & SPPD/LPT Outer UI */
+html.theme-light #viewTpPol,
+body.theme-light #viewTpPol,
+html.theme-light #viewSppdLpt,
+body.theme-light #viewSppdLpt {
+  --studio-panel: #ffffff;
+  --studio-panel-elev: #f4f7fa;
+  --studio-hairline: #dce3ec;
+  --studio-ink: #0f172a;
+  --studio-muted: #475569;
+  --studio-teal: #0f766e;
+  --studio-sky: #0369a1;
+}
+
+html.theme-light #viewTpPol #btnQuickSaveTpPol,
+body.theme-light #viewTpPol #btnQuickSaveTpPol,
+html.theme-light #viewSppdLpt #btnSaveSppdLpt,
+body.theme-light #viewSppdLpt #btnSaveSppdLpt {
+  background: rgba(15, 118, 110, 0.1) !important;
+  border-color: rgba(15, 118, 110, 0.35) !important;
+  color: #0f766e !important;
+}
