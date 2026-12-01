@@ -19062,3 +19062,131 @@ body.theme-light #viewPoaBulanan {
   --poa-ink: #0f2924;
   --poa-muted: #3b5f56;
 }
+
+/* ==========================================================================
+   LIGHT MODE & BERANDA VISUAL POLISH (SIDEBAR, BADGES, SEARCH, TOPBAR)
+   ========================================================================== */
+/* 1. Remove harsh white boxes inside Dark Green Sidebar in Light Mode */
+html.theme-light .sidebar-toggle-btn,
+body.theme-light .sidebar-toggle-btn,
+html.theme-light #sidebarToggleBtn,
+body.theme-light #sidebarToggleBtn {
+  background: rgba(255, 255, 255, 0.1) !important;
+  border: 1px solid rgba(110, 231, 183, 0.25) !important;
+  color: #ecfdf5 !important;
+}
+
+html.theme-light .sidebar-search,
+body.theme-light .sidebar-search {
+  background: transparent !important;
+}
+
+html.theme-light .sidebar-search .search-input-wrap,
+body.theme-light .sidebar-search .search-input-wrap,
+html.theme-light .sidebar-theme-toggle-btn,
+body.theme-light .sidebar-theme-toggle-btn,
+html.theme-light #btnThemeToggleSidebar,
+body.theme-light #btnThemeToggleSidebar {
+  background: rgba(255, 255, 255, 0.1) !important;
+  border: 1px solid rgba(110, 231, 183, 0.24) !important;
+  color: #ecfdf5 !important;
+}
+
+html.theme-light .sidebar-theme-toggle-btn:hover,
+body.theme-light .sidebar-theme-toggle-btn:hover,
+html.theme-light #btnThemeToggleSidebar:hover,
+body.theme-light #btnThemeToggleSidebar:hover {
+  background: rgba(45, 212, 191, 0.2) !important;
+  border-color: rgba(94, 234, 212, 0.45) !important;
+  color: #ffffff !important;
+}
+
+html.theme-light .sidebar-profile,
+body.theme-light .sidebar-profile {
+  background: rgba(255, 255, 255, 0.08) !important;
+  border: 1px solid rgba(110, 231, 183, 0.22) !important;
+  color: #ecfdf5 !important;
+}
+
+html.theme-light .sidebar-profile-name,
+body.theme-light .sidebar-profile-name {
+  color: #ffffff !important;
+}
+
+html.theme-light .sidebar-profile-role,
+body.theme-light .sidebar-profile-role {
+  color: #a7f3d0 !important;
+}
+
+/* Prevent nav badges like ADMIN from clipping on the right edge */
+.sidebar .nav-link {
+  padding-right: 10px !important;
+}
+
+.sidebar .nav-badge,
+.sidebar .sidebar-badge-counter {
+  flex-shrink: 0;
+  white-space: nowrap;
+  margin-left: auto;
+}
+
+/* 2. Crisp readable role badge in Light Mode Right Rail */
+html.theme-light #viewBeranda .badge-role-tag,
+body.theme-light #viewBeranda .badge-role-tag {
+  background: rgba(15, 118, 110, 0.12) !important;
+  border: 1px solid rgba(15, 118, 110, 0.3) !important;
+  color: #0f766e !important;
+}
+
+/* 3. Keep "Bulan Ini" button subtle and aligned in Calendar Header */
+#viewBeranda .beranda-cal-panel-head {
+  align-items: center;
+  flex-wrap: nowrap;
+}
+
+#viewBeranda .beranda-cal-panel .btn-beranda-today {
+  flex-shrink: 0;
+  background: var(--beranda-panel-elev) !important;
+  border: 1px solid var(--beranda-hairline) !important;
+  color: var(--beranda-teal) !important;
+  font-weight: 600 !important;
+  padding: 5px 10px !important;
+}
+
+#viewBeranda .beranda-cal-panel .btn-beranda-today:hover {
+  border-color: var(--beranda-teal) !important;
+  background: rgba(45, 212, 191, 0.12) !important;
+}
+
+/* 4. Fix search box trailing gap in Daftar SPPD */
+#viewBeranda .beranda-search-box {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 12px;
+  border-radius: 9px;
+}
+
+#viewBeranda .beranda-search-box svg {
+  position: static !important;
+  transform: none !important;
+  flex-shrink: 0;
+}
+
+#viewBeranda .input-beranda-search {
+  width: 100%;
+  flex: 1;
+  min-width: 0;
+  padding: 0 !important;
+  margin: 0 !important;
+  background: transparent !important;
+  border: none !important;
+  outline: none !important;
+}
+
+/* 5. Fix topbar badge stretching wider than its text */
+.topbar-left .page-title-badge {
+  display: inline-block;
+  width: fit-content;
+  align-self: flex-start;
+}
