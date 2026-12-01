@@ -19190,3 +19190,71 @@ body.theme-light #viewBeranda .badge-role-tag {
   width: fit-content;
   align-self: flex-start;
 }
+
+/* ==========================================================================
+   EXACT SIDEBAR LIGHT-MODE OVERRIDES (BRAND, SEARCH, THEME TOGGLE, PROFILE)
+   ========================================================================== */
+html.theme-light .sidebar-brand .brand-name,
+body.theme-light .sidebar-brand .brand-name {
+  color: #ffffff !important;
+  -webkit-text-fill-color: #ffffff !important;
+  background: none !important;
+}
+
+html.theme-light .sidebar-brand .brand-sub,
+body.theme-light .sidebar-brand .brand-sub {
+  color: #a7f3d0 !important;
+}
+
+html.theme-light .sidebar-search .search-input-wrapper,
+body.theme-light .sidebar-search .search-input-wrapper {
+  background: rgba(255, 255, 255, 0.1) !important;
+  border: 1px solid rgba(110, 231, 183, 0.25) !important;
+  box-shadow: none !important;
+}
+
+html.theme-light .sidebar-search .search-icon,
+body.theme-light .sidebar-search .search-icon {
+  color: #a7f3d0 !important;
+}
+
+html.theme-light #sidebarSearchInput,
+body.theme-light #sidebarSearchInput {
+  background: transparent !important;
+  border: none !important;
+  color: #ffffff !important;
+}
+
+html.theme-light #sidebarSearchInput::placeholder,
+body.theme-light #sidebarSearchInput::placeholder {
+  color: #a7f3d0 !important;
+}
+
+html.theme-light #sidebarThemeToggle,
+body.theme-light #sidebarThemeToggle {
+  background: rgba(255, 255, 255, 0.1) !important;
+  border: 1px solid rgba(110, 231, 183, 0.25) !important;
+  color: #ecfdf5 !important;
+}
+
+html.theme-light #sidebarThemeToggle:hover,
+body.theme-light #sidebarThemeToggle:hover {
+  background: rgba(45, 212, 191, 0.2) !important;
+  border-color: rgba(94, 234, 212, 0.45) !important;
+  color: #ffffff !important;
+}
+
+html.theme-light .sidebar-profile .profile-name,
+body.theme-light .sidebar-profile .profile-name {
+  color: #ffffff !important;
+}
+
+html.theme-light .sidebar-profile .profile-role,
+body.theme-light .sidebar-profile .profile-role {
+  color: #a7f3d0 !important;
+}
+
+html.theme-light .sidebar-profile .profile-chevron,
+body.theme-light .sidebar-profile .profile-chevron {
+  color: #a7f3d0 !important;
+}
