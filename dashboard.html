@@ -453,7 +453,7 @@
           <!-- Live Date & Clock Badge -->
           <div class="datetime-badge">
             <div class="clock-live-icon"></div>
-            <span id="currentDateText">Selasa, 18 Agustus 2026</span>
+            <span id="currentDateText">Memuat tanggal...</span>
           </div>
 
           <!-- Quick Theme Toggle Button -->
@@ -471,14 +471,29 @@
             </svg>
           </button>
 
-          <!-- Notification Button -->
-          <button class="icon-btn" title="Notifikasi Pelaporan">
-            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"></path>
-              <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"></path>
-            </svg>
-            <span class="notification-dot"></span>
-          </button>
+          <!-- Notification Button & Popover -->
+          <div class="notif-wrapper" id="topbarNotifWrapper" style="position: relative;">
+            <button class="icon-btn" id="btnTopbarNotif" type="button" title="Notifikasi SPPD &amp; ACC Cuti" aria-haspopup="true" aria-expanded="false">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"></path>
+                <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"></path>
+              </svg>
+              <span class="notification-dot" id="notifUnreadDot" style="display: none;"></span>
+            </button>
+
+            <div class="notif-popover" id="notifPopoverPanel" style="display: none;">
+              <div class="notif-popover-head">
+                <div class="notif-popover-title-wrap">
+                  <span class="notif-popover-title">Notifikasi</span>
+                  <span class="notif-count-pill" id="notifUnreadBadge">0 Baru</span>
+                </div>
+                <button type="button" class="notif-mark-read-btn" id="btnMarkAllNotifRead">Tandai dibaca</button>
+              </div>
+              <div class="notif-popover-body" id="notifListContainer">
+                <div class="notif-empty-state">Memuat notifikasi...</div>
+              </div>
+            </div>
+          </div>
         </div>
       </header>
 

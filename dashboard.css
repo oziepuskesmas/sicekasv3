@@ -17946,3 +17946,176 @@ body.theme-light #viewBeranda .sppd-card-date-box {
   background: rgba(3, 105, 161, 0.08);
   border-color: rgba(3, 105, 161, 0.22);
 }
+
+/* ==========================================================================
+   TOPBAR NOTIFICATION POPOVER (SPPD & ACC CUTI)
+   ========================================================================== */
+.notif-wrapper .notif-popover {
+  position: absolute;
+  top: calc(100% + 10px);
+  right: 0;
+  width: 360px;
+  max-width: calc(100vw - 24px);
+  background: #111827;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  border-radius: 12px;
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.55);
+  z-index: 1200;
+  overflow: hidden;
+}
+
+.notif-popover-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 14px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+  background: #192234;
+}
+
+.notif-popover-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.notif-popover-title {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #f8fafc;
+}
+
+.notif-count-pill {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.15);
+  color: #94a3b8;
+}
+
+.notif-count-pill.has-unread {
+  background: rgba(56, 189, 248, 0.16);
+  color: #38bdf8;
+}
+
+.notif-mark-read-btn {
+  background: transparent;
+  border: none;
+  color: #2dd4bf;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 2px 4px;
+}
+
+.notif-mark-read-btn:hover {
+  text-decoration: underline;
+}
+
+.notif-popover-body {
+  max-height: 360px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+}
+
+.notif-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  width: 100%;
+  text-align: left;
+  padding: 12px 14px;
+  background: transparent;
+  border: none;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.12);
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+
+.notif-item:last-child {
+  border-bottom: none;
+}
+
+.notif-item:hover {
+  background: rgba(148, 163, 184, 0.08);
+}
+
+.notif-item.is-unread {
+  background: rgba(56, 189, 248, 0.06);
+}
+
+.notif-item-icon {
+  font-size: 16px;
+  line-height: 1.2;
+  flex-shrink: 0;
+}
+
+.notif-item-content {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  flex: 1;
+  min-width: 0;
+}
+
+.notif-item-title {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #f8fafc;
+}
+
+.notif-item-detail {
+  font-size: 12px;
+  color: #94a3b8;
+  line-height: 1.4;
+}
+
+.notif-item-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #38bdf8;
+  margin-top: 5px;
+  flex-shrink: 0;
+}
+
+.notif-empty-state {
+  padding: 28px 16px;
+  text-align: center;
+  font-size: 12.5px;
+  color: #94a3b8;
+}
+
+html.theme-light .notif-wrapper .notif-popover,
+body.theme-light .notif-wrapper .notif-popover {
+  background: #ffffff;
+  border-color: #dce3ec;
+  box-shadow: 0 16px 36px rgba(15, 23, 42, 0.14);
+}
+
+html.theme-light .notif-popover-head,
+body.theme-light .notif-popover-head {
+  background: #f8fafc;
+  border-bottom-color: #dce3ec;
+}
+
+html.theme-light .notif-popover-title,
+body.theme-light .notif-popover-title,
+html.theme-light .notif-item-title,
+body.theme-light .notif-item-title {
+  color: #0f172a;
+}
+
+html.theme-light .notif-item-detail,
+body.theme-light .notif-item-detail,
+html.theme-light .notif-empty-state,
+body.theme-light .notif-empty-state {
+  color: #475569;
+}
+
+html.theme-light .notif-mark-read-btn,
+body.theme-light .notif-mark-read-btn {
+  color: #0f766e;
+}

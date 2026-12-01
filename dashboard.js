@@ -19929,4 +19929,259 @@ document.addEventListener('DOMContentLoaded', () => {
   if (window.SearchableSelect && typeof window.SearchableSelect.initAll === 'function') {
     window.SearchableSelect.initAll();
   }
+
+  // ==========================================================================
+  // LIVE TOPBAR DATE & NOTIFICATION CONTROLLER (SPPD & ACC CUTI TAHUNAN)
+  // ==========================================================================
+  const updateTopbarLiveDate = () => {
+    const el = document.getElementById('currentDateText');
+    if (!el) return;
+    const now = new Date();
+    const hari = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
+    const bulan = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+    el.textContent = `${hari[now.getDay()]}, ${now.getDate()} ${bulan[now.getMonth()]} ${now.getFullYear()}`;
+  };
+  updateTopbarLiveDate();
+  setInterval(updateTopbarLiveDate, 30000);
+
+  const SicekasNotificationController = {
+    items: [],
+    isOpen: false,
+
+    getReadStorageKey() {
+      const actor = getSppdActorContext();
+      const uname = String(actor?.username || 'anon').trim().toLowerCase() || 'anon';
+      return `SICEKAS_READ_NOTIFS_${uname}`;
+    },
+
+    getReadSet() {
+      try {
+        const raw = JSON.parse(localStorage.getItem(this.getReadStorageKey()) || '[]');
+        return new Set(Array.isArray(raw) ? raw : []);
+      } catch (e) {
+        return new Set();
+      }
+    },
+
+    saveReadSet(set) {
+      try {
+        localStorage.setItem(this.getReadStorageKey(), JSON.stringify(Array.from(set).slice(-200)));
+      } catch (e) {}
+    },
+
+    formatIndoShort(dStr) {
+      if (!dStr || !dStr.includes('-')) return dStr || '-';
+      const bulan = ['', 'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+      const [y, m, d] = dStr.slice(0, 10).split('-');
+      return `${parseInt(d, 10)} ${bulan[parseInt(m, 10)] || m} ${y}`;
+    },
+
+    async refresh() {
+      const actor = getSppdActorContext();
+      const myNormNama = cleanSppdNama(actor.nama);
+      const myNormNip = normalizeSppdNip(actor.nip);
+      const myUsername = String(actor.username || '').trim().toLowerCase();
+      const isApprover = String(actor.role || '').toLowerCase().includes('kepala') || isSppdAdminUser(actor);
+
+      const notifications = [];
+
+      try {
+        const [sppdList, cutiRes] = await Promise.all([
+          CloudflareDB.fetchSppdUsage(null, null, true),
+          CloudflareDB.fetchCutiData(new Date().getFullYear())
+        ]);
+
+        // 1. Notifikasi nama dipakai di SPPD (Pelaksana / Pengikut)
+        (sppdList || []).forEach(r => {
+          const orangList = Array.isArray(r.orang_list) && r.orang_list.length > 0
+            ? r.orang_list
+            : [r.pegawai_nama].filter(Boolean);
+
+          const matchedIndex = orangList.findIndex(nama => {
+            const n = cleanSppdNama(nama);
+            return n && myNormNama && (n === myNormNama || n.includes(myNormNama) || myNormNama.includes(n));
+          });
+
+          const nipMatch = myNormNip && normalizeSppdNip(r.pegawai_nip) === myNormNip;
+          if (matchedIndex >= 0 || nipMatch) {
+            const roleLabel = matchedIndex === 0 || nipMatch ? 'Pelaksana' : 'Pengikut';
+            const tglText = r.tgl_kembali && r.tgl_kembali !== r.tgl_berangkat
+              ? `${this.formatIndoShort(r.tgl_berangkat)} – ${this.formatIndoShort(r.tgl_kembali)}`
+              : this.formatIndoShort(r.tgl_berangkat);
+            notifications.push({
+              id: `sppd:${r.id}:${r.updated_at || r.tgl_berangkat || ''}`,
+              type: 'sppd',
+              icon: '✈️',
+              title: `Nama Anda dipakai di SPPD (${roleLabel})`,
+              detail: `${r.maksud_kegiatan || 'Kegiatan SPPD'} • ${tglText} • Dibuat oleh ${r.pembuat_nama || r.pembuat_username || 'Petugas'}`,
+              time: r.updated_at || r.created_at || r.tgl_berangkat || '',
+              actionView: 'beranda',
+              filterDate: (r.tgl_berangkat || '').slice(0, 10)
+            });
+          }
+        });
+
+        // 2. Notifikasi ACC Cuti Tahunan (dan status cuti)
+        const cutiRequests = (cutiRes && Array.isArray(cutiRes.requests)) ? cutiRes.requests : [];
+        cutiRequests.forEach(c => {
+          const cUser = String(c.username || '').trim().toLowerCase();
+          const cNip = normalizeSppdNip(c.petugas_nip || '');
+          const cNama = cleanSppdNama(c.petugas_nama || '');
+          const isMine = (myUsername && cUser && myUsername === cUser) ||
+                         (myNormNip && cNip && myNormNip === cNip) ||
+                         (myNormNama && cNama && cNama === myNormNama);
+
+          const statusRaw = String(c.status_acc || '').trim();
+          const statusLow = statusRaw.toLowerCase();
+          const isApproved = (statusLow.includes('disetujui') || statusLow.includes('acc')) && !statusLow.includes('belum');
+          const isRejected = statusLow.includes('ditolak');
+          const isPending = statusLow.includes('belum');
+
+          if (isMine && (isApproved || isRejected)) {
+            const tglText = `${this.formatIndoShort(c.tanggal_mulai)} – ${this.formatIndoShort(c.tanggal_selesai)}`;
+            notifications.push({
+              id: `cuti:${c.id}:${statusRaw}`,
+              type: isApproved ? 'cuti-acc' : 'cuti-reject',
+              icon: isApproved ? '✅' : '❌',
+              title: isApproved ? `${c.jenis_cuti || 'Cuti Tahunan'} Di-ACC` : `${c.jenis_cuti || 'Cuti Tahunan'} Ditolak`,
+              detail: `${tglText} (${c.jumlah_hari || 1} hari) • ${statusRaw}${c.catatan_acc ? ` — ${c.catatan_acc}` : ''}`,
+              time: c.approved_at || c.updated_at || c.created_at || '',
+              actionView: 'pengajuan-cuti'
+            });
+          } else if (isApprover && isPending && !isMine) {
+            const tglText = `${this.formatIndoShort(c.tanggal_mulai)} – ${this.formatIndoShort(c.tanggal_selesai)}`;
+            notifications.push({
+              id: `cuti-pending:${c.id}`,
+              type: 'cuti-pending',
+              icon: '🏖️',
+              title: `Menunggu ACC ${c.jenis_cuti || 'Cuti'}`,
+              detail: `${c.petugas_nama || c.username} • ${tglText} (${c.jumlah_hari || 1} hari)`,
+              time: c.updated_at || c.created_at || '',
+              actionView: 'pengajuan-cuti'
+            });
+          }
+        });
+      } catch (err) {
+        console.warn('Error loading notifications:', err);
+      }
+
+      notifications.sort((a, b) => String(b.time || '').localeCompare(String(a.time || '')));
+      this.items = notifications;
+      this.render();
+    },
+
+    render() {
+      const dot = document.getElementById('notifUnreadDot');
+      const badge = document.getElementById('notifUnreadBadge');
+      const listEl = document.getElementById('notifListContainer');
+      const readSet = this.getReadSet();
+
+      const unreadCount = this.items.filter(item => !readSet.has(item.id)).length;
+      if (dot) dot.style.display = unreadCount > 0 ? 'block' : 'none';
+      if (badge) {
+        badge.textContent = unreadCount > 0 ? `${unreadCount} Baru` : 'Semua dibaca';
+        badge.classList.toggle('has-unread', unreadCount > 0);
+      }
+
+      if (!listEl) return;
+      if (!this.items.length) {
+        listEl.innerHTML = `<div class="notif-empty-state">Belum ada notifikasi SPPD atau ACC Cuti untuk akun Anda.</div>`;
+        return;
+      }
+
+      const esc = (s) => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+      listEl.innerHTML = this.items.map(item => {
+        const isUnread = !readSet.has(item.id);
+        return `
+          <button type="button" class="notif-item ${isUnread ? 'is-unread' : ''}" data-notif-id="${esc(item.id)}">
+            <span class="notif-item-icon">${item.icon}</span>
+            <span class="notif-item-content">
+              <span class="notif-item-title">${esc(item.title)}</span>
+              <span class="notif-item-detail">${esc(item.detail)}</span>
+            </span>
+            ${isUnread ? '<span class="notif-item-dot"></span>' : ''}
+          </button>
+        `;
+      }).join('');
+
+      listEl.querySelectorAll('.notif-item').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const nid = btn.getAttribute('data-notif-id');
+          const found = this.items.find(i => i.id === nid);
+          const set = this.getReadSet();
+          set.add(nid);
+          this.saveReadSet(set);
+          this.render();
+          this.close();
+
+          if (found && found.actionView && typeof window.switchView === 'function') {
+            if (found.actionView === 'beranda' && found.filterDate && window.JadwalBOKController) {
+              const parts = found.filterDate.split('-');
+              if (parts.length === 3) {
+                window.JadwalBOKController.berandaYear = parseInt(parts[0], 10);
+                window.JadwalBOKController.berandaMonth = parseInt(parts[1], 10);
+                window.JadwalBOKController.berandaSppdSelectedDate = found.filterDate;
+              }
+            }
+            window.switchView(found.actionView);
+          }
+        });
+      });
+    },
+
+    open() {
+      const panel = document.getElementById('notifPopoverPanel');
+      const btn = document.getElementById('btnTopbarNotif');
+      if (!panel) return;
+      this.isOpen = true;
+      panel.style.display = 'block';
+      if (btn) btn.setAttribute('aria-expanded', 'true');
+      this.refresh();
+    },
+
+    close() {
+      const panel = document.getElementById('notifPopoverPanel');
+      const btn = document.getElementById('btnTopbarNotif');
+      if (!panel) return;
+      this.isOpen = false;
+      panel.style.display = 'none';
+      if (btn) btn.setAttribute('aria-expanded', 'false');
+    },
+
+    init() {
+      const btn = document.getElementById('btnTopbarNotif');
+      const wrapper = document.getElementById('topbarNotifWrapper');
+      const markAllBtn = document.getElementById('btnMarkAllNotifRead');
+
+      if (btn) {
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          if (this.isOpen) this.close();
+          else this.open();
+        });
+      }
+
+      if (markAllBtn) {
+        markAllBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const set = this.getReadSet();
+          this.items.forEach(i => set.add(i.id));
+          this.saveReadSet(set);
+          this.render();
+        });
+      }
+
+      document.addEventListener('click', (e) => {
+        if (this.isOpen && wrapper && !wrapper.contains(e.target)) {
+          this.close();
+        }
+      });
+
+      this.refresh();
+    }
+  };
+
+  window.SicekasNotificationController = SicekasNotificationController;
+  window.refreshSicekasNotifications = () => SicekasNotificationController.refresh();
+  SicekasNotificationController.init();
 });
