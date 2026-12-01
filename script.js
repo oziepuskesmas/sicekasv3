@@ -3,7 +3,7 @@
 // Puskesmas Banjaran Kota - Dinas Kesehatan Kabupaten Bandung
 // ============================================================================
 
-// Theme Toggle (Light/Dark) - Default: Dark Mode
+// Theme Toggle (Light/Dark) - Default: Light Mode
 window.toggleTheme = function() {
   const isLight = document.body.classList.toggle('theme-light');
   document.documentElement.classList.toggle('theme-light', isLight);
@@ -25,9 +25,9 @@ function updateThemeUI(isLight) {
 }
 
 document.addEventListener('DOMContentLoaded', () => {
-  // Sync Theme on Load
+  // Sync Theme on Load (Default: Light Mode)
   const savedTheme = localStorage.getItem('SICEKAS_THEME');
-  const isLight = savedTheme === 'light';
+  const isLight = savedTheme !== 'dark';
   if (isLight) {
     document.body.classList.add('theme-light');
     document.documentElement.classList.add('theme-light');

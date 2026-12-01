@@ -22,11 +22,11 @@
         }
       } catch (e) {}
     })();
-    // Theme Initializer: Default to Dark Mode
+    // Theme Initializer: Default to Light Mode
     (function() {
       try {
         var theme = localStorage.getItem('SICEKAS_THEME');
-        if (theme === 'light') {
+        if (theme !== 'dark') {
           document.documentElement.classList.add('theme-light');
         } else {
           document.documentElement.classList.remove('theme-light');
@@ -896,6 +896,6 @@
 
   </div>
 
-  <script src="script.js?v=26"></script>
+  <script src="script.js?v=27"></script>
 </body>
 </html>

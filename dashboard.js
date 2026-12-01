@@ -1,14 +1,28 @@
-// Theme Toggle (Light/Dark) - Default: Dark Mode
+// Theme Toggle (Light/Dark) - Default: Light Mode
 (function() {
   const saved = localStorage.getItem('SICEKAS_THEME');
-  // Default is Dark mode. Only apply theme-light if explicitly saved as 'light'
-  if (saved === 'light') {
+  const isLight = saved !== 'dark';
+  const applyThemeClasses = () => {
+    document.documentElement.classList.toggle('theme-light', isLight);
+    if (document.body) document.body.classList.toggle('theme-light', isLight);
+    const labels = [
+      document.getElementById('themeToggleLabel'),
+      document.getElementById('sidebarThemeLabel'),
+      document.getElementById('topbarThemeLabel')
+    ];
+    labels.forEach(l => { if (l) l.textContent = isLight ? 'Mode Gelap' : 'Mode Terang'; });
+  };
+  if (isLight) {
     document.documentElement.classList.add('theme-light');
     if (document.body) document.body.classList.add('theme-light');
-    else document.addEventListener('DOMContentLoaded', () => document.body.classList.add('theme-light'));
   } else {
     document.documentElement.classList.remove('theme-light');
     if (document.body) document.body.classList.remove('theme-light');
+  }
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', applyThemeClasses);
+  } else {
+    applyThemeClasses();
   }
 })();
 

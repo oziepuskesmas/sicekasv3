@@ -23,11 +23,11 @@
       } catch (e) { window.location.replace('index.html'); }
     })();
 
-    // 3. THEME INIT: Default to Dark Mode
+    // 3. THEME INIT: Default to Light Mode
     (function() {
       try {
         var theme = localStorage.getItem('SICEKAS_THEME');
-        if (theme === 'light') {
+        if (theme !== 'dark') {
           document.documentElement.classList.add('theme-light');
         } else {
           document.documentElement.classList.remove('theme-light');
@@ -5461,6 +5461,6 @@
   </div>
 
   <script src="sppd_assets.js"></script>
-  <script src="dashboard.js?v=132"></script>
+  <script src="dashboard.js?v=133"></script>
 </body>
 </html>
