@@ -17468,3 +17468,481 @@ body.theme-light #viewBeranda .sppd-creator-pill {
   border-color: rgba(217, 119, 6, 0.28);
   color: #b45309;
 }
+
+/* ==========================================================================
+   BERANDA SPPD DISPATCH + MINI CALENDAR OVERHAUL
+   ========================================================================== */
+#viewBeranda .beranda-shell {
+  max-width: 1320px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+/* 1. Top Command Bar */
+#viewBeranda .beranda-top-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  flex-wrap: wrap;
+  padding: 18px 22px;
+  background: var(--beranda-panel);
+  border: 1px solid var(--beranda-hairline);
+  border-radius: 14px;
+}
+
+#viewBeranda .beranda-top-left {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+}
+
+#viewBeranda .beranda-top-kicker {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 4px;
+}
+
+#viewBeranda .beranda-unit-text {
+  font-size: 12px;
+  color: var(--beranda-muted);
+}
+
+#viewBeranda .beranda-top-bar .beranda-greeting {
+  font-size: 20px;
+  margin: 0;
+}
+
+#viewBeranda .beranda-top-right {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  flex-wrap: wrap;
+}
+
+#viewBeranda .beranda-inline-kpis {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 8px 14px;
+  background: var(--beranda-panel-elev);
+  border: 1px solid var(--beranda-hairline);
+  border-radius: 10px;
+}
+
+#viewBeranda .beranda-inline-kpi {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+#viewBeranda .beranda-inline-kpi .kpi-num {
+  font-size: 15px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+#viewBeranda .beranda-inline-kpi .kpi-num.sky { color: var(--beranda-sky); }
+#viewBeranda .beranda-inline-kpi .kpi-num.teal { color: var(--beranda-teal); }
+
+#viewBeranda .beranda-inline-kpi .kpi-lbl {
+  font-size: 11px;
+  color: var(--beranda-muted);
+}
+
+#viewBeranda .beranda-kpi-sep {
+  width: 1px;
+  height: 26px;
+  background: var(--beranda-hairline);
+}
+
+#viewBeranda .beranda-top-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* 2. Main Split Grid: Mini Calendar (340px) + Dispatch Cards (1fr) */
+#viewBeranda .beranda-dispatch-grid {
+  display: grid;
+  grid-template-columns: 340px minmax(0, 1fr);
+  gap: 18px;
+  align-items: start;
+}
+
+#viewBeranda .beranda-cal-panel,
+#viewBeranda .beranda-feed-panel {
+  background: var(--beranda-panel);
+  border: 1px solid var(--beranda-hairline);
+  border-radius: 14px;
+  padding: 18px 20px;
+  min-width: 0;
+}
+
+#viewBeranda .beranda-cal-panel-head,
+#viewBeranda .beranda-feed-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+#viewBeranda .beranda-section-title {
+  font-size: 15.5px;
+  font-weight: 700;
+  color: var(--beranda-ink);
+  margin: 0 0 3px 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+#viewBeranda .beranda-section-sub {
+  font-size: 12.5px;
+  color: var(--beranda-muted);
+  margin: 0;
+}
+
+#viewBeranda .beranda-month-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 14px;
+  padding: 6px;
+  background: var(--beranda-panel-elev);
+  border: 1px solid var(--beranda-hairline);
+  border-radius: 10px;
+}
+
+#viewBeranda .beranda-month-select-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+#viewBeranda .beranda-cal-panel .btn-beranda-today {
+  padding: 5px 10px;
+  font-size: 11.5px;
+  border-radius: 7px;
+  background: var(--beranda-panel-elev);
+  border: 1px solid var(--beranda-hairline);
+  color: var(--beranda-ink);
+  box-shadow: none;
+}
+
+#viewBeranda .beranda-cal-panel .btn-beranda-today:hover {
+  border-color: var(--beranda-teal);
+  color: var(--beranda-teal);
+}
+
+/* Mini Calendar Grid */
+#viewBeranda .beranda-mini-cal {
+  margin-top: 12px;
+}
+
+#viewBeranda .mini-cal-weekdays {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 4px;
+  margin-bottom: 6px;
+}
+
+#viewBeranda .mini-cal-weekdays span {
+  text-align: center;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--beranda-muted);
+  padding: 4px 0;
+}
+
+#viewBeranda .mini-cal-weekdays span.is-sun {
+  color: #f43f5e;
+}
+
+#viewBeranda .mini-cal-days {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 4px;
+}
+
+#viewBeranda .mini-cal-cell {
+  position: relative;
+  height: 40px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: var(--beranda-panel-elev);
+  color: var(--beranda-ink);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  font-size: 12.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+#viewBeranda .mini-cal-cell.is-empty {
+  background: transparent;
+  cursor: default;
+}
+
+#viewBeranda .mini-cal-cell:not(.is-empty):hover {
+  border-color: rgba(56, 189, 248, 0.45);
+}
+
+#viewBeranda .mini-cal-cell.has-sppd {
+  background: rgba(56, 189, 248, 0.14);
+  border-color: rgba(56, 189, 248, 0.35);
+  color: var(--beranda-sky);
+}
+
+#viewBeranda .mini-cal-cell.is-today {
+  border-color: var(--beranda-teal);
+}
+
+#viewBeranda .mini-cal-cell.is-selected {
+  background: rgba(45, 212, 191, 0.22);
+  border-color: var(--beranda-teal);
+  color: var(--beranda-teal);
+}
+
+#viewBeranda .mini-cal-badge {
+  position: absolute;
+  top: 3px;
+  right: 4px;
+  min-width: 14px;
+  height: 14px;
+  padding: 0 3px;
+  border-radius: 999px;
+  background: var(--beranda-sky);
+  color: #090e17;
+  font-size: 9.5px;
+  font-weight: 800;
+  line-height: 14px;
+  text-align: center;
+}
+
+#viewBeranda .beranda-mini-cal-legend {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--beranda-hairline);
+  font-size: 11.5px;
+  color: var(--beranda-muted);
+}
+
+#viewBeranda .beranda-mini-cal-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+#viewBeranda .dot-used,
+#viewBeranda .dot-today {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  display: inline-block;
+}
+
+#viewBeranda .dot-used { background: var(--beranda-sky); }
+#viewBeranda .dot-today { border: 2px solid var(--beranda-teal); }
+
+#viewBeranda .btn-clear-date-filter {
+  margin-left: auto;
+  background: transparent;
+  border: none;
+  color: var(--beranda-teal);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 0;
+}
+
+/* Right Panel: Search & Dispatch Cards */
+#viewBeranda .beranda-feed-head .beranda-search-box {
+  min-width: 240px;
+  flex: 1;
+  max-width: 320px;
+}
+
+#viewBeranda .beranda-feed-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 16px;
+}
+
+#viewBeranda .beranda-sppd-card {
+  display: grid;
+  grid-template-columns: 76px minmax(0, 1fr);
+  gap: 16px;
+  padding: 16px;
+  background: var(--beranda-panel-elev);
+  border: 1px solid var(--beranda-hairline);
+  border-radius: 12px;
+  transition: border-color 0.15s ease;
+}
+
+#viewBeranda .beranda-sppd-card:hover {
+  border-color: rgba(56, 189, 248, 0.4);
+}
+
+#viewBeranda .sppd-card-date-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 10px 6px;
+  border-radius: 10px;
+  background: rgba(56, 189, 248, 0.1);
+  border: 1px solid rgba(56, 189, 248, 0.24);
+  text-align: center;
+}
+
+#viewBeranda .date-box-day {
+  font-size: 22px;
+  font-weight: 800;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  color: var(--beranda-sky);
+}
+
+#viewBeranda .date-box-month {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--beranda-ink);
+  margin-top: 4px;
+}
+
+#viewBeranda .date-box-weekday {
+  font-size: 10.5px;
+  color: var(--beranda-muted);
+  margin-top: 2px;
+}
+
+#viewBeranda .sppd-card-body {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+}
+
+#viewBeranda .sppd-card-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+#viewBeranda .sppd-card-title {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--beranda-ink);
+  margin: 0 0 5px 0;
+  line-height: 1.35;
+}
+
+#viewBeranda .sppd-card-meta {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: var(--beranda-muted);
+}
+
+#viewBeranda .sppd-card-people {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding-top: 10px;
+  border-top: 1px solid var(--beranda-hairline);
+}
+
+#viewBeranda .sppd-people-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--beranda-muted);
+}
+
+#viewBeranda .beranda-empty-sppd {
+  text-align: center;
+  padding: 44px 20px;
+  background: var(--beranda-panel-elev);
+  border: 1px dashed var(--beranda-hairline);
+  border-radius: 12px;
+}
+
+#viewBeranda .beranda-empty-sppd .empty-sppd-icon {
+  font-size: 30px;
+  margin-bottom: 10px;
+}
+
+#viewBeranda .beranda-empty-sppd h4 {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--beranda-ink);
+  margin: 0 0 6px 0;
+}
+
+#viewBeranda .beranda-empty-sppd p {
+  font-size: 13px;
+  color: var(--beranda-muted);
+  max-width: 46ch;
+  margin: 0 auto 16px auto;
+  line-height: 1.5;
+}
+
+@media (max-width: 980px) {
+  #viewBeranda .beranda-dispatch-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 560px) {
+  #viewBeranda .beranda-sppd-card {
+    grid-template-columns: 1fr;
+  }
+  #viewBeranda .sppd-card-date-box {
+    flex-direction: row;
+    justify-content: flex-start;
+    gap: 10px;
+    padding: 8px 12px;
+  }
+}
+
+/* Light Mode Parity for New Beranda */
+html.theme-light #viewBeranda .mini-cal-cell.has-sppd,
+body.theme-light #viewBeranda .mini-cal-cell.has-sppd {
+  background: rgba(3, 105, 161, 0.1);
+  border-color: rgba(3, 105, 161, 0.3);
+  color: #0369a1;
+}
+
+html.theme-light #viewBeranda .mini-cal-badge,
+body.theme-light #viewBeranda .mini-cal-badge {
+  background: #0369a1;
+  color: #ffffff;
+}
+
+html.theme-light #viewBeranda .sppd-card-date-box,
+body.theme-light #viewBeranda .sppd-card-date-box {
+  background: rgba(3, 105, 161, 0.08);
+  border-color: rgba(3, 105, 161, 0.22);
+}

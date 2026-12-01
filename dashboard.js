@@ -13832,8 +13832,11 @@ document.addEventListener('DOMContentLoaded', () => {
 
     async renderBerandaSppdWidget() {
       const container = document.getElementById('berandaSppdUsageContainer');
+      const miniCal = document.getElementById('berandaSppdMiniCal');
       const countBadge = document.getElementById('berandaSppdCountBadge');
       const searchInput = document.getElementById('inputBerandaSppdSearch');
+      const filterInfoEl = document.getElementById('berandaSppdFilterInfo');
+      const clearDateBtn = document.getElementById('btnClearSppdDateFilter');
       if (!container) return;
 
       if (searchInput && !searchInput.dataset.bound) {
@@ -13844,7 +13847,17 @@ document.addEventListener('DOMContentLoaded', () => {
         });
       }
 
+      if (clearDateBtn && !clearDateBtn.dataset.bound) {
+        clearDateBtn.dataset.bound = '1';
+        clearDateBtn.addEventListener('click', () => {
+          this.berandaSppdSelectedDate = null;
+          this.renderBerandaSppdWidget();
+        });
+      }
+
       const monthNames = ['', 'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+      const monthShort = ['', 'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+      const dayNames = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
       const targetMonth = this.berandaMonth || (new Date().getMonth() + 1);
       const targetYear = this.berandaYear || new Date().getFullYear();
 
@@ -13870,10 +13883,82 @@ document.addEventListener('DOMContentLoaded', () => {
         statPeopleEl.textContent = `${uniq.size} Orang`;
       }
 
+      // Build date -> count map for mini calendar
+      const dateCountMap = {};
+      const daysInMonth = new Date(targetYear, targetMonth, 0).getDate();
+      for (let d = 1; d <= daysInMonth; d++) {
+        const dStr = `${targetYear}-${String(targetMonth).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+        const hits = rows.filter(r => {
+          const s = (r.tgl_berangkat || '').slice(0, 10);
+          const e = ((r.tgl_kembali || s) >= s ? (r.tgl_kembali || s) : s).slice(0, 10);
+          return s && dStr >= s && dStr <= e;
+        });
+        if (hits.length > 0) dateCountMap[dStr] = hits.length;
+      }
+
+      // Render Mini Calendar
+      if (miniCal) {
+        const firstDayIdx = new Date(targetYear, targetMonth - 1, 1).getDay();
+        const startOffset = (firstDayIdx + 6) % 7; // Mon=0..Sun=6
+        const todayStr = new Date().toISOString().slice(0, 10);
+        const weekdays = ['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'];
+        let calHtml = `<div class="mini-cal-weekdays">${weekdays.map((w, idx) => `<span class="${idx === 6 ? 'is-sun' : ''}">${w}</span>`).join('')}</div>`;
+        calHtml += `<div class="mini-cal-days">`;
+        for (let i = 0; i < startOffset; i++) {
+          calHtml += `<span class="mini-cal-cell is-empty"></span>`;
+        }
+        for (let d = 1; d <= daysInMonth; d++) {
+          const dStr = `${targetYear}-${String(targetMonth).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+          const cnt = dateCountMap[dStr] || 0;
+          const isToday = dStr === todayStr;
+          const isSelected = this.berandaSppdSelectedDate === dStr;
+          const classes = [
+            'mini-cal-cell',
+            cnt > 0 ? 'has-sppd' : '',
+            isToday ? 'is-today' : '',
+            isSelected ? 'is-selected' : ''
+          ].filter(Boolean).join(' ');
+          calHtml += `
+            <button type="button" class="${classes}" data-sppd-date="${dStr}" title="${cnt > 0 ? `${cnt} SPPD pada ${formatShortIndo(dStr)}` : formatShortIndo(dStr)}">
+              <span class="mini-cal-num">${d}</span>
+              ${cnt > 0 ? `<span class="mini-cal-badge">${cnt}</span>` : ''}
+            </button>
+          `;
+        }
+        calHtml += `</div>`;
+        miniCal.innerHTML = calHtml;
+        miniCal.querySelectorAll('.mini-cal-cell[data-sppd-date]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const clickedDate = btn.getAttribute('data-sppd-date');
+            this.berandaSppdSelectedDate = (this.berandaSppdSelectedDate === clickedDate) ? null : clickedDate;
+            this.renderBerandaSppdWidget();
+          });
+        });
+      }
+
+      if (clearDateBtn) {
+        clearDateBtn.style.display = this.berandaSppdSelectedDate ? 'inline-flex' : 'none';
+      }
+      if (filterInfoEl) {
+        const selMonthName = monthNames[targetMonth] || 'Bulan Ini';
+        filterInfoEl.textContent = this.berandaSppdSelectedDate
+          ? `Menampilkan SPPD tanggal ${formatShortIndo(this.berandaSppdSelectedDate)}`
+          : `Menampilkan seluruh SPPD bulan ${selMonthName} ${targetYear}`;
+      }
+
       let displayed = rows;
+      if (this.berandaSppdSelectedDate) {
+        const sel = this.berandaSppdSelectedDate;
+        displayed = displayed.filter(r => {
+          const s = (r.tgl_berangkat || '').slice(0, 10);
+          const e = ((r.tgl_kembali || s) >= s ? (r.tgl_kembali || s) : s).slice(0, 10);
+          return s && sel >= s && sel <= e;
+        });
+      }
+
       const q = this.berandaSppdSearch || '';
       if (q) {
-        displayed = rows.filter(r => {
+        displayed = displayed.filter(r => {
           const orangJoined = (Array.isArray(r.orang_list) ? r.orang_list : []).join(' ').toLowerCase();
           return (
             (r.tgl_berangkat && r.tgl_berangkat.includes(q)) ||
@@ -13891,14 +13976,11 @@ document.addEventListener('DOMContentLoaded', () => {
       if (!displayed.length) {
         const selMonthName = monthNames[targetMonth] || 'Bulan Ini';
         container.innerHTML = `
-          <div style="text-align: center; padding: 28px 16px; color: #94a3b8; font-size: 13px;">
-            <div style="font-size: 28px; margin-bottom: 8px; opacity: 0.65;">📋</div>
-            <div style="font-weight: 600; color: #e2e8f0; margin-bottom: 4px;">
-              ${q ? `Tidak ada SPPD yang cocok dengan "${q}"` : `Belum ada SPPD yang dipakai pada ${selMonthName} ${targetYear}`}
-            </div>
-            <div style="font-size: 12px; color: #94a3b8;">
-              SPPD yang disimpan di menu SPPD &amp; LPT akan otomatis tampil di sini beserta tanggal, kegiatan, daftar petugas/pengikut, dan pembuatnya.
-            </div>
+          <div class="beranda-empty-sppd">
+            <div class="empty-sppd-icon">📄</div>
+            <h4>${q ? `Tidak ada SPPD yang cocok dengan "${q}"` : (this.berandaSppdSelectedDate ? `Tidak ada SPPD pada ${formatShortIndo(this.berandaSppdSelectedDate)}` : `Belum ada SPPD pada ${selMonthName} ${targetYear}`)}</h4>
+            <p>Setiap SPPD yang disimpan di menu SPPD &amp; LPT akan langsung muncul di sini lengkap dengan tanggal, kegiatan, daftar petugas &amp; pengikut, serta pembuatnya.</p>
+            <button type="button" class="beranda-primary-cta" onclick="window.switchView('sppd-lpt');">+ Buat SPPD Baru</button>
           </div>
         `;
         return;
@@ -13906,10 +13988,16 @@ document.addEventListener('DOMContentLoaded', () => {
 
       const escapeHtml = (s) => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
-      const rowsHtml = displayed.map((r) => {
-        const tglText = r.tgl_kembali && r.tgl_kembali !== r.tgl_berangkat
-          ? `${formatShortIndo(r.tgl_berangkat)} – ${formatShortIndo(r.tgl_kembali)}`
-          : formatShortIndo(r.tgl_berangkat);
+      const cardsHtml = displayed.map((r) => {
+        const startStr = (r.tgl_berangkat || '').slice(0, 10);
+        const endStr = (r.tgl_kembali || startStr).slice(0, 10);
+        const parts = startStr.split('-');
+        const dayNum = parts[2] ? parseInt(parts[2], 10) : '--';
+        const monNum = parts[1] ? parseInt(parts[1], 10) : 0;
+        const yrNum = parts[0] || '';
+        const dObj = startStr ? new Date(Number(yrNum), monNum - 1, Number(dayNum)) : null;
+        const dayLabel = dObj && !isNaN(dObj.getTime()) ? dayNames[dObj.getDay()] : '';
+        const hasRange = endStr && endStr !== startStr;
 
         const orangList = Array.isArray(r.orang_list) && r.orang_list.length > 0
           ? r.orang_list
@@ -13924,46 +14012,40 @@ document.addEventListener('DOMContentLoaded', () => {
         const pembuatUser = r.pembuat_username ? ` (@${r.pembuat_username})` : '';
 
         return `
-          <tr>
-            <td>
-              <div class="sppd-cell-date">📅 ${escapeHtml(tglText)}</div>
-              <div class="sppd-cell-nosurat">${escapeHtml(r.no_surat || 'Belum ada nomor surat')}</div>
-            </td>
-            <td>
-              <div class="sppd-cell-kegiatan">${escapeHtml(r.maksud_kegiatan || '-')}</div>
-              ${r.tempat_tujuan ? `<div class="sppd-cell-tujuan">📍 ${escapeHtml(r.tempat_tujuan)}</div>` : ''}
-            </td>
-            <td>
-              <div class="sppd-people-wrap">${orangBadges}</div>
-            </td>
-            <td>
-              <span class="sppd-creator-pill">
-                <span>✍️</span>
-                <span>${escapeHtml(pembuatLabel)}</span>
-                ${pembuatUser ? `<span class="sppd-creator-user">${escapeHtml(pembuatUser)}</span>` : ''}
-              </span>
-            </td>
-          </tr>
+          <article class="beranda-sppd-card">
+            <div class="sppd-card-date-box">
+              <span class="date-box-day">${String(dayNum).padStart(2, '0')}</span>
+              <span class="date-box-month">${escapeHtml(monthShort[monNum] || '')} ${escapeHtml(yrNum)}</span>
+              <span class="date-box-weekday">${escapeHtml(dayLabel)}</span>
+            </div>
+
+            <div class="sppd-card-body">
+              <div class="sppd-card-top">
+                <div>
+                  <h4 class="sppd-card-title">${escapeHtml(r.maksud_kegiatan || 'Kegiatan SPPD')}</h4>
+                  <div class="sppd-card-meta">
+                    ${r.tempat_tujuan ? `<span>📍 ${escapeHtml(r.tempat_tujuan)}</span>` : ''}
+                    <span>📄 ${escapeHtml(r.no_surat || 'Belum ada nomor surat')}</span>
+                    ${hasRange ? `<span>🗓️ s/d ${escapeHtml(formatShortIndo(endStr))}</span>` : ''}
+                  </div>
+                </div>
+                <span class="sppd-creator-pill" title="Dibuat oleh akun yang login">
+                  <span>✍️</span>
+                  <span>${escapeHtml(pembuatLabel)}</span>
+                  ${pembuatUser ? `<span class="sppd-creator-user">${escapeHtml(pembuatUser)}</span>` : ''}
+                </span>
+              </div>
+
+              <div class="sppd-card-people">
+                <span class="sppd-people-label">Petugas (${orangList.length}):</span>
+                <div class="sppd-people-wrap">${orangBadges}</div>
+              </div>
+            </div>
+          </article>
         `;
       }).join('');
 
-      container.innerHTML = `
-        <div class="beranda-sppd-table-scroll">
-          <table class="beranda-sppd-table">
-            <thead>
-              <tr>
-                <th>Tanggal &amp; No. Surat</th>
-                <th>Kegiatan SPPD</th>
-                <th>Petugas &amp; Pengikut (${displayed.reduce((acc, r) => acc + ((r.orang_list || []).length || 1), 0)} Orang)</th>
-                <th>Pembuat SPPD</th>
-              </tr>
-            </thead>
-            <tbody>
-              ${rowsHtml}
-            </tbody>
-          </table>
-        </div>
-      `;
+      container.innerHTML = cardsHtml;
     },
 
     async renderBerandaWidget() {
