@@ -4203,20 +4203,25 @@ document.addEventListener('DOMContentLoaded', () => {
     if (!signVerifikator) return;
     const target = String(verifVal || '').trim().toLowerCase();
     if (!target) {
-      signVerifikator.value = '';
+      if (signVerifikator.value !== '') {
+        signVerifikator.value = '';
+      }
       if (sigVerifikatorCol) sigVerifikatorCol.style.display = 'none';
       return;
     }
     for (let i = 0; i < signVerifikator.options.length; i++) {
       const opt = signVerifikator.options[i];
-      const optVal = opt.value.toLowerCase();
-      const optText = opt.text.toLowerCase();
-      if (optVal === target || optText.includes(target) || (target && target.includes(optVal))) {
-        signVerifikator.selectedIndex = i;
+      if (!opt.value || opt.disabled) continue;
+      const optVal = opt.value.toLowerCase().trim();
+      const optText = opt.text.toLowerCase().trim();
+      if (optVal === target || optText.includes(target) || target.includes(optVal)) {
+        if (signVerifikator.selectedIndex !== i) {
+          signVerifikator.selectedIndex = i;
+        }
         break;
       }
     }
-    const val = signVerifikator.value.trim();
+    const val = (signVerifikator.value || '').trim();
     if (val && sigVerifikatorCol && sigVerifikatorName) {
       sigVerifikatorCol.style.display = 'flex';
       sigVerifikatorName.textContent = val.split('(')[0].trim();
@@ -4783,7 +4788,7 @@ document.addEventListener('DOMContentLoaded', () => {
         return r === 'pj klaster' || p.jabatan === 'PJ Klaster';
       });
 
-      let verifHtml = '<option value="" selected>-- Kosongkan Verifikator --</option>';
+      let verifHtml = `<option value="" ${!currentVal ? 'selected' : ''}>-- Kosongkan Verifikator --</option>`;
       if (verifList.length > 0) {
         verifList.forEach(p => {
           const isSelected = (p.nama === currentVal);
@@ -4800,6 +4805,9 @@ document.addEventListener('DOMContentLoaded', () => {
       }
       signVerifikator.innerHTML = verifHtml;
       syncEnhancedSelect(signVerifikator);
+      if (signVerifikator.value && typeof applyVerifikatorSelection === 'function') {
+        applyVerifikatorSelection(signVerifikator.value);
+      }
     }
 
     // 3. Petugas Yang Dinilai
