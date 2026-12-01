@@ -6190,6 +6190,15 @@ body.theme-light .btn-poa-back-mine:hover {
   background: rgba(239, 68, 68, 0.25);
   color: #ffffff;
 }
+.sppd-preset-btn.reset {
+  border-color: rgba(245, 158, 11, 0.4);
+  background: rgba(245, 158, 11, 0.12);
+  color: #fbbf24;
+}
+.sppd-preset-btn.reset:hover {
+  background: rgba(245, 158, 11, 0.24);
+  color: #ffffff;
+}
 
 @media print {
   .sppd-word-floating-bar {

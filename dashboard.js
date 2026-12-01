@@ -9330,39 +9330,42 @@ document.addEventListener('DOMContentLoaded', () => {
     document.addEventListener('mouseup', () => setTimeout(handleSelectionToolbar, 10));
     document.addEventListener('keyup', handleSelectionToolbar);
 
+    const resetSppdCustomizerToDefault = () => {
+      sppdCustomSettings.hideTableBorders = false;
+      sppdCustomSettings.hideBarcode = false;
+      sppdCustomSettings.hideKop = false;
+      sppdCustomSettings.inlineEditMode = false;
+      sppdCustomSettings.fontColor = '#000000';
+      sppdCustomSettings.fontFamily = 'arial';
+      saveSppdCustomSettings();
+      resetSppdLeafBaseline();
+      if (typeof syncSppdLptData === 'function') syncSppdLptData();
+      applySppdCustomSettingsToDOM();
+      SppdCustomPresetController.selectedId = '';
+      if (SppdCustomPresetController.selectEl) {
+        SppdCustomPresetController.selectEl.value = '';
+        if (window.SearchableSelect && window.SearchableSelect.instances) {
+          const inst = window.SearchableSelect.instances.get(SppdCustomPresetController.selectEl);
+          if (inst && typeof inst.rebuild === 'function') inst.rebuild();
+        }
+      }
+      SppdCustomPresetController.updatePresetActionLockState();
+      if (typeof showToast === 'function') {
+        showToast('Format & warna teks dokumen dikembalikan ke pengaturan default polosan awal', 'info');
+      }
+    };
+
     const btnReset = document.getElementById('btnResetSppdCustomizer');
     if (btnReset) {
-      btnReset.addEventListener('click', () => {
-        sppdCustomSettings.hideTableBorders = false;
-        sppdCustomSettings.hideBarcode = false;
-        sppdCustomSettings.hideKop = false;
-        sppdCustomSettings.inlineEditMode = false;
-        sppdCustomSettings.fontColor = '#000000';
-        sppdCustomSettings.fontFamily = 'arial';
-        saveSppdCustomSettings();
-        resetSppdLeafBaseline();
-        if (typeof syncSppdLptData === 'function') syncSppdLptData();
-        applySppdCustomSettingsToDOM();
-        SppdCustomPresetController.selectedId = '';
-        if (SppdCustomPresetController.selectEl) {
-          SppdCustomPresetController.selectEl.value = '';
-          if (window.SearchableSelect && window.SearchableSelect.instances) {
-            const inst = window.SearchableSelect.instances.get(SppdCustomPresetController.selectEl);
-            if (inst && typeof inst.rebuild === 'function') inst.rebuild();
-          }
-        }
-        SppdCustomPresetController.updatePresetActionLockState();
-        if (typeof showToast === 'function') {
-          showToast('Format & warna teks dokumen dikembalikan ke pengaturan standar resmi', 'info');
-        }
-      });
+      btnReset.addEventListener('click', resetSppdCustomizerToDefault);
     }
 
-    // Bind Save / Load / Delete Print Customizer Preset Bar
+    // Bind Save / Load / Delete / Reset Print Customizer Preset Bar
     captureSppdLeafBaseline();
     const btnSavePreset = document.getElementById('btnSaveSppdCustomPreset');
     const btnLoadPreset = document.getElementById('btnLoadSppdCustomPreset');
     const btnDelPreset = document.getElementById('btnDeleteSppdCustomPreset');
+    const btnResetPresetBar = document.getElementById('btnResetSppdCustomPresetBar');
     const selPreset = document.getElementById('selectSppdCustomPreset');
 
     if (btnSavePreset) {
@@ -9373,6 +9376,9 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     if (btnDelPreset) {
       btnDelPreset.addEventListener('click', () => SppdCustomPresetController.deleteSelectedPreset());
+    }
+    if (btnResetPresetBar) {
+      btnResetPresetBar.addEventListener('click', resetSppdCustomizerToDefault);
     }
     if (selPreset) {
       selPreset.addEventListener('change', (e) => {
