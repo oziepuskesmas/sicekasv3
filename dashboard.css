@@ -5750,6 +5750,8 @@ body.theme-light .btn-poa-back-mine:hover {
    SPPD & LPT DOCUMENT CUSTOMIZER TOOLBAR & MODIFIER SYSTEM
    ========================================================================== */
 .sppd-customizer-toolbar {
+  position: relative;
+  z-index: 40;
   background: rgba(15, 23, 42, 0.72);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);

@@ -8530,17 +8530,24 @@ document.addEventListener('DOMContentLoaded', () => {
   };
 
   const loadSppdCustomSettings = () => {
+    // Always start with clean official defaults on page reload/browser restart
+    // (saved customizer configurations are only applied when explicitly loaded via Save-an Tampilan Cetak)
+    sppdCustomSettings.hideTableBorders = false;
+    sppdCustomSettings.hideBarcode = false;
+    sppdCustomSettings.hideKop = false;
+    sppdCustomSettings.inlineEditMode = false;
+    sppdCustomSettings.fontColor = '#000000';
+    sppdCustomSettings.fontFamily = 'arial';
     try {
-      const saved = localStorage.getItem('sicekas_sppd_customizer');
-      if (saved) {
-        Object.assign(sppdCustomSettings, JSON.parse(saved));
-      }
+      localStorage.removeItem('sicekas_sppd_customizer');
     } catch (e) {}
   };
 
   const saveSppdCustomSettings = () => {
+    // Transient customizer toggles are intentionally NOT persisted across browser reload/close;
+    // users persist reusable layouts explicitly via SppdCustomPresetController (Save/Load Kustomisasi).
     try {
-      localStorage.setItem('sicekas_sppd_customizer', JSON.stringify(sppdCustomSettings));
+      localStorage.removeItem('sicekas_sppd_customizer');
     } catch (e) {}
   };
 
@@ -8675,6 +8682,10 @@ document.addEventListener('DOMContentLoaded', () => {
         this.selectedId = '';
         sel.value = '';
       }
+      if (window.SearchableSelect && window.SearchableSelect.instances) {
+        const inst = window.SearchableSelect.instances.get(sel);
+        if (inst && typeof inst.rebuild === 'function') inst.rebuild();
+      }
     },
 
     applyPresetById(id) {
@@ -8708,7 +8719,13 @@ document.addEventListener('DOMContentLoaded', () => {
       applySppdCustomSettingsToDOM();
 
       this.selectedId = preset.id;
-      if (this.selectEl) this.selectEl.value = preset.id;
+      if (this.selectEl) {
+        this.selectEl.value = preset.id;
+        if (window.SearchableSelect && window.SearchableSelect.instances) {
+          const inst = window.SearchableSelect.instances.get(this.selectEl);
+          if (inst && typeof inst.rebuild === 'function') inst.rebuild();
+        }
+      }
 
       if (typeof showToast === 'function') {
         showToast(`✓ Kustomisasi tampilan cetak "${preset.nama_preset}" berhasil dimuat!`, 'success');
@@ -8909,7 +8926,13 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
     const fontSelect = document.getElementById('selectSppdFontFamily');
-    if (fontSelect) fontSelect.value = sppdCustomSettings.fontFamily || 'arial';
+    if (fontSelect) {
+      fontSelect.value = sppdCustomSettings.fontFamily || 'arial';
+      if (window.SearchableSelect && window.SearchableSelect.instances) {
+        const inst = window.SearchableSelect.instances.get(fontSelect);
+        if (inst && typeof inst.rebuild === 'function') inst.rebuild();
+      }
+    }
   };
 
   let savedSppdSelectionRange = null;
@@ -9231,7 +9254,13 @@ document.addEventListener('DOMContentLoaded', () => {
         if (typeof syncSppdLptData === 'function') syncSppdLptData();
         applySppdCustomSettingsToDOM();
         SppdCustomPresetController.selectedId = '';
-        if (SppdCustomPresetController.selectEl) SppdCustomPresetController.selectEl.value = '';
+        if (SppdCustomPresetController.selectEl) {
+          SppdCustomPresetController.selectEl.value = '';
+          if (window.SearchableSelect && window.SearchableSelect.instances) {
+            const inst = window.SearchableSelect.instances.get(SppdCustomPresetController.selectEl);
+            if (inst && typeof inst.rebuild === 'function') inst.rebuild();
+          }
+        }
         if (typeof showToast === 'function') {
           showToast('Format & warna teks dokumen dikembalikan ke pengaturan standar resmi', 'info');
         }
