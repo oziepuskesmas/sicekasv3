@@ -826,6 +826,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const viewTpPol = document.getElementById('viewTpPol');
   const viewSppdLpt = document.getElementById('viewSppdLpt');
   const viewJadwalKegiatan = document.getElementById('viewJadwalKegiatan');
+  const viewPengajuanCuti = document.getElementById('viewPengajuanCuti');
   const viewDeveloperWeb = document.getElementById('viewDeveloperWeb');
   const viewKelolaAkun = document.getElementById('viewKelolaAkun');
   const navItemDevWeb = document.getElementById('navItemDevWeb');
@@ -1999,6 +2000,106 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     },
 
+    // 5e. PENGAJUAN CUTI PEGAWAI (Cuti Tahunan ASN/Non-ASN & Cuti Sakit)
+    async fetchCutiData(tahun) {
+      const actor = getSppdActorContext();
+      const targetYear = parseInt(tahun, 10) || new Date().getFullYear();
+      try {
+        const params = new URLSearchParams({
+          tahun: String(targetYear),
+          actor_username: actor.username,
+          actor_nip: actor.nip,
+          actor_nama: actor.nama,
+          _t: String(Date.now())
+        });
+        const res = await fetch(`/api/cuti?${params.toString()}`, { cache: 'no-store' });
+        if (res.ok) {
+          const json = await res.json();
+          if (json.success) {
+            try {
+              localStorage.setItem('SICEKAS_CUTI_REQUESTS_CACHE', JSON.stringify(json.requests || []));
+            } catch (e) {}
+            return json;
+          }
+        }
+      } catch (e) {
+        console.warn('Fallback fetch Cuti from Cloudflare D1:', e);
+      }
+      return { success: false, isLocalFallback: true };
+    },
+
+    async saveCutiRequest(payload) {
+      const actor = getSppdActorContext();
+      try {
+        const res = await fetch('/api/cuti/save', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ...payload, actor })
+        });
+        if (res.status === 404 || res.status === 405 || res.status === 501 || res.status >= 502) {
+          return { success: false, isLocalFallback: true, status: res.status };
+        }
+        const json = await res.json().catch(() => ({}));
+        return { ...json, status: res.status, success: !!(res.ok && json.success) };
+      } catch (e) {
+        return { success: false, isLocalFallback: true, error: e.message };
+      }
+    },
+
+    async approveCutiRequest(id, action, catatan_acc = '') {
+      const actor = getSppdActorContext();
+      try {
+        const res = await fetch('/api/cuti/approve', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id, action, catatan_acc, actor })
+        });
+        if (res.status === 404 || res.status === 405 || res.status === 501 || res.status >= 502) {
+          return { success: false, isLocalFallback: true };
+        }
+        const json = await res.json().catch(() => ({}));
+        return { ...json, status: res.status, success: !!(res.ok && json.success) };
+      } catch (e) {
+        return { success: false, isLocalFallback: true, error: e.message };
+      }
+    },
+
+    async cancelCutiRequest(id) {
+      const actor = getSppdActorContext();
+      try {
+        const res = await fetch('/api/cuti/cancel', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id, actor })
+        });
+        if (res.status === 404 || res.status === 405 || res.status === 501 || res.status >= 502) {
+          return { success: false, isLocalFallback: true };
+        }
+        const json = await res.json().catch(() => ({}));
+        return { ...json, status: res.status, success: !!(res.ok && json.success) };
+      } catch (e) {
+        return { success: false, isLocalFallback: true, error: e.message };
+      }
+    },
+
+    async adjustCutiBalance(payload) {
+      const actor = getSppdActorContext();
+      try {
+        const res = await fetch('/api/cuti/adjust', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ...payload, actor })
+        });
+        if (res.status === 404 || res.status === 405 || res.status === 501 || res.status >= 502) {
+          return { success: false, isLocalFallback: true };
+        }
+        const json = await res.json().catch(() => ({}));
+        return { ...json, status: res.status, success: !!(res.ok && json.success) };
+      } catch (e) {
+        return { success: false, isLocalFallback: true, error: e.message };
+      }
+    },
+
     // 5c. Cloudflare R2 Media Upload Engine
     async uploadFotoR2(base64OrFile, originalName = 'foto_kegiatan.jpg') {
       try {
@@ -2324,6 +2425,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (viewTpPol) viewTpPol.style.display = 'none';
     if (viewSppdLpt) viewSppdLpt.style.display = 'none';
     if (viewJadwalKegiatan) viewJadwalKegiatan.style.display = 'none';
+    if (viewPengajuanCuti) viewPengajuanCuti.style.display = 'none';
     if (viewKelolaAkun) viewKelolaAkun.style.display = 'none';
     if (viewDeveloperWeb) viewDeveloperWeb.style.display = 'none';
 
@@ -2418,6 +2520,20 @@ document.addEventListener('DOMContentLoaded', () => {
       if (topbarSubtitle) topbarSubtitle.textContent = 'Perencanaan dan kolaborasi jadwal kegiatan pelayanan petugas Puskesmas Banjaran Kota';
       if (window.JadwalBOKController) {
         window.JadwalBOKController.render();
+      }
+    } else if (targetView === 'pengajuan-cuti') {
+      if (viewPengajuanCuti) {
+        viewPengajuanCuti.style.display = 'block';
+        gsap.fromTo(viewPengajuanCuti,
+          { opacity: 0, y: 15 },
+          { opacity: 1, y: 0, duration: 0.4, ease: 'power2.out' }
+        );
+      }
+      if (topbarCategory) topbarCategory.textContent = 'KEPEGAWAIAN & PERIZINAN';
+      if (topbarTitle) topbarTitle.textContent = 'Pengajuan Cuti';
+      if (topbarSubtitle) topbarSubtitle.textContent = 'Cuti Tahunan (12 Hari • ASN sisa > 6 +6 • Non-ASN Reset • Maks. 2 pegawai/hari) & Cuti Sakit';
+      if (window.CutiController && typeof window.CutiController.loadAndRender === 'function') {
+        window.CutiController.loadAndRender();
       }
     } else if (targetView === 'kelola-akun') {
       let u = window.CURRENT_USER;
@@ -17904,6 +18020,995 @@ document.addEventListener('DOMContentLoaded', () => {
       else switchView('kelola-akun');
     });
   }
+
+  // ==========================================================================
+  // 8. PENGAJUAN CUTI PEGAWAI CONTROLLER (ASN +6 OVERFLOW, NON-ASN RESET, MAX 2/HARI, ACC KAPUS)
+  // ==========================================================================
+  const CutiController = {
+    requests: [],
+    balances: [],
+    dailySlots: {},
+    activeTab: 'list',
+    statusFilter: 'all',
+    searchFilter: '',
+    rekapSearchFilter: '',
+    selectedYear: new Date().getFullYear(),
+    isBound: false,
+
+    getLocalRequestsKey() { return 'SICEKAS_CUTI_LOCAL_REQUESTS'; },
+    getLocalAdjKey() { return 'SICEKAS_CUTI_LOCAL_ADJUSTMENTS'; },
+
+    getStaffCatalog() {
+      let cachedUsers = [];
+      try {
+        cachedUsers = JSON.parse(localStorage.getItem('SICEKAS_D1_USERS_CACHE') || '[]');
+      } catch (e) {}
+      const baseList = Array.isArray(DAFTAR_PEGAWAI) ? DAFTAR_PEGAWAI : [];
+      const userByNip = new Map();
+      const userByNama = new Map();
+      (Array.isArray(cachedUsers) ? cachedUsers : []).forEach((u) => {
+        if (!u) return;
+        const n = normalizeSppdNip(u.nip);
+        if (n) userByNip.set(n, u);
+        const nm = cleanSppdNama(u.nama);
+        if (nm) userByNama.set(nm, u);
+      });
+
+      return baseList.map((p) => {
+        const match = userByNip.get(normalizeSppdNip(p.nip)) || userByNama.get(cleanSppdNama(p.nama)) || {};
+        const realUsername = String(match.username || '').trim();
+        return {
+          no: p.no,
+          username: realUsername,
+          optionKey: realUsername || `staff_${p.no || cleanSppdNama(p.nama).replace(/\s+/g, '_')}`,
+          nip: match.nip || p.nip || '-',
+          nipFull: match.nip_full || p.nipFull || '-',
+          nama: match.nama || p.nama,
+          jabatan: match.jabatan || p.jabatan || '-',
+          golongan: match.golongan || p.gol || 'BLUD',
+          role: match.role || 'Petugas Puskesmas'
+        };
+      });
+    },
+
+    doesCutiPersonMatch(a, b) {
+      if (!a || !b) return false;
+      const nipA = normalizeSppdNip(a.nip || a.pegawai_nip || a.petugas_nip);
+      const nipB = normalizeSppdNip(b.nip || b.pegawai_nip || b.petugas_nip);
+      if (nipA && nipB && nipA === nipB) return true;
+
+      const namaA = cleanSppdNama(a.nama || a.pegawai_nama || a.petugas_nama);
+      const namaB = cleanSppdNama(b.nama || b.pegawai_nama || b.petugas_nama);
+      if (namaA && namaB) {
+        if (namaA === namaB) return true;
+        if (namaA.length >= 6 && namaB.length >= 6 && (namaA.includes(namaB) || namaB.includes(namaA))) return true;
+      }
+
+      const uA = String(a.username || '').trim().toLowerCase();
+      const uB = String(b.username || '').trim().toLowerCase();
+      if (uA && uB && !uA.startsWith('staff_') && !uB.startsWith('staff_') && uA === uB) return true;
+
+      return false;
+    },
+
+    classifyKepegawaian(golongan, nip) {
+      const g = String(golongan || '').trim().toUpperCase();
+      const n = String(nip || '').trim().toUpperCase();
+      if (g.includes('BLUD') || g.includes('PPTK') || g.includes('HONOR') || g.includes('KONTRAK') || n.startsWith('BLUD') || n.startsWith('873.') || n.startsWith('NRP')) {
+        return { isAsn: false, label: 'Non-ASN (BLUD / PPTK PW)' };
+      }
+      if (/^(I|II|III|IV|V|VI|VII|VIII|IX|X|XI|XII)$/.test(g) || g.includes('PPPK')) {
+        return { isAsn: true, label: 'ASN (PPPK)' };
+      }
+      if (/^(I|II|III|IV)\/[A-E]$/.test(g) || /^\d{8}\s*\d{6}/.test(n.replace(/^NIP\.?\s*/i, ''))) {
+        return { isAsn: true, label: 'ASN (PNS)' };
+      }
+      return { isAsn: false, label: 'Non-ASN' };
+    },
+
+    canApproveCuti() {
+      const actor = getSppdActorContext();
+      if (isSppdAdminUser(actor)) return true;
+      const roleLower = String(actor.role || '').toLowerCase();
+      const uname = String(actor.username || '').toLowerCase().trim();
+      return roleLower.includes('kepala puskesmas') || uname === 'rina';
+    },
+
+    expandWorkingDates(startStr, endStr) {
+      if (!startStr) return [];
+      const s = new Date(`${startStr}T00:00:00Z`);
+      const e = new Date(`${(endStr || startStr)}T00:00:00Z`);
+      if (isNaN(s.getTime()) || isNaN(e.getTime()) || e < s) return [];
+      const dates = [];
+      const cur = new Date(s.getTime());
+      let guard = 0;
+      while (cur <= e && guard < 90) {
+        if (cur.getUTCDay() !== 0) dates.push(cur.toISOString().slice(0, 10));
+        cur.setUTCDate(cur.getUTCDate() + 1);
+        guard++;
+      }
+      if (dates.length === 0 && startStr === endStr) dates.push(startStr);
+      return dates;
+    },
+
+    computeLocalFallbackState(year) {
+      let localReqs = [];
+      let localAdj = [];
+      try { localReqs = JSON.parse(localStorage.getItem(this.getLocalRequestsKey()) || '[]'); } catch (e) {}
+      try { localAdj = JSON.parse(localStorage.getItem(this.getLocalAdjKey()) || '[]'); } catch (e) {}
+      if (!Array.isArray(localReqs)) localReqs = [];
+      if (!Array.isArray(localAdj)) localAdj = [];
+
+      const staffList = this.getStaffCatalog();
+      const targetYear = parseInt(year, 10) || new Date().getFullYear();
+
+      const buildSlots = (rows) => {
+        const slotMap = {};
+        rows.forEach((r) => {
+          if (r.jenis_cuti !== 'Cuti Tahunan') return;
+          if (r.status_acc !== 'Belum ACC Kepala Puskesmas' && r.status_acc !== 'Disetujui Kepala Puskesmas') return;
+          this.expandWorkingDates(r.tanggal_mulai, r.tanggal_selesai).forEach((d) => {
+            if (!slotMap[d]) slotMap[d] = [];
+            if (!slotMap[d].some(x => x.nama === r.petugas_nama)) {
+              slotMap[d].push({ id: r.id, username: r.username, nama: r.petugas_nama, status_acc: r.status_acc });
+            }
+          });
+        });
+        return slotMap;
+      };
+
+      const calcStaffBal = (staff, yr, depth = 0) => {
+        const matchRow = (r) => this.doesCutiPersonMatch(r, staff);
+        const { isAsn, label } = this.classifyKepegawaian(staff.golongan, staff.nip);
+        const rowsInYr = localReqs.filter(r => Number(r.tahun) === yr && matchRow(r));
+        const adjInYr = localAdj.find(a => Number(a.tahun) === yr && matchRow(a)) || null;
+
+        let carryOver = 0;
+        if (adjInYr && adjInYr.carry_over_override !== null && adjInYr.carry_over_override !== undefined && adjInYr.carry_over_override !== '') {
+          carryOver = Number(adjInYr.carry_over_override) || 0;
+        } else if (isAsn && depth < 2) {
+          const prevYr = yr - 1;
+          const prevRows = localReqs.filter(r => Number(r.tahun) === prevYr && matchRow(r));
+          const prevAdj = localAdj.find(a => Number(a.tahun) === prevYr && matchRow(a)) || null;
+          if (prevRows.length > 0 || prevAdj) {
+            const prevStats = calcStaffBal(staff, prevYr, depth + 1);
+            if (prevStats.sisa_cuti > 6) carryOver = 6;
+          }
+        }
+        if (!isAsn) carryOver = 0;
+
+        const baseQuota = 12;
+        const totalQuota = baseQuota + carryOver;
+        const terpakaiAwal = adjInYr ? (parseInt(adjInYr.terpakai_awal, 10) || 0) : 0;
+        let approved = 0, pending = 0, sick = 0;
+        rowsInYr.forEach((r) => {
+          const d = parseInt(r.jumlah_hari, 10) || 0;
+          if (r.jenis_cuti === 'Cuti Sakit') {
+            if (r.status_acc !== 'Ditolak' && r.status_acc !== 'Dibatalkan') sick += d;
+          } else {
+            if (r.status_acc === 'Disetujui Kepala Puskesmas') approved += d;
+            else if (r.status_acc === 'Belum ACC Kepala Puskesmas') pending += d;
+          }
+        });
+        const totalUsed = approved + pending + terpakaiAwal;
+        return {
+          tahun: yr,
+          username: staff.username,
+          nip: staff.nip,
+          nama: staff.nama,
+          jabatan: staff.jabatan,
+          golongan: staff.golongan,
+          is_asn: isAsn,
+          status_kepegawaian: label,
+          jatah_dasar: baseQuota,
+          tambahan_tahun_lalu: carryOver,
+          total_jatah: totalQuota,
+          terpakai_awal: terpakaiAwal,
+          terpakai_disetujui: approved,
+          terpakai_pending: pending,
+          total_terpakai: totalUsed,
+          sisa_cuti: Math.max(0, totalQuota - totalUsed),
+          cuti_sakit_hari: sick,
+          catatan_penyesuaian: adjInYr ? (adjInYr.catatan || '') : ''
+        };
+      };
+
+      const yearReqs = localReqs.filter(r => Number(r.tahun) === targetYear);
+      const actor = getSppdActorContext();
+      const isPriv = this.canApproveCuti();
+      const allBalances = staffList.map(s => calcStaffBal(s, targetYear, 0));
+
+      return {
+        requests: isPriv ? yearReqs : yearReqs.filter(r => this.doesCutiPersonMatch(r, actor)),
+        balances: isPriv ? allBalances : allBalances.filter(b => this.doesCutiPersonMatch(b, actor)),
+        dailySlots: buildSlots(yearReqs),
+        pendingCount: yearReqs.filter(r => r.jenis_cuti === 'Cuti Tahunan' && r.status_acc === 'Belum ACC Kepala Puskesmas').length
+      };
+    },
+
+    init() {
+      this.bindEvents();
+      const yrSel = document.getElementById('cutiSelectYear');
+      if (yrSel) {
+        const curY = new Date().getFullYear();
+        if (Array.from(yrSel.options).some(o => Number(o.value) === curY)) {
+          yrSel.value = String(curY);
+          this.selectedYear = curY;
+        } else {
+          this.selectedYear = parseInt(yrSel.value || '2026', 10);
+        }
+      }
+      this.populatePegawaiDropdown();
+      const today = new Date().toISOString().slice(0, 10);
+      const tStart = document.getElementById('cutiInputTglMulai');
+      const tEnd = document.getElementById('cutiInputTglSelesai');
+      if (tStart && !tStart.value) tStart.value = today;
+      if (tEnd && !tEnd.value) tEnd.value = today;
+      this.loadAndRender();
+    },
+
+    bindEvents() {
+      if (this.isBound) return;
+      this.isBound = true;
+
+      const yrSel = document.getElementById('cutiSelectYear');
+      if (yrSel) {
+        yrSel.addEventListener('change', (e) => {
+          this.selectedYear = parseInt(e.target.value, 10) || new Date().getFullYear();
+          const tStart = document.getElementById('cutiInputTglMulai');
+          const tEnd = document.getElementById('cutiInputTglSelesai');
+          if (tStart && tStart.value) tStart.value = `${this.selectedYear}-${tStart.value.slice(5)}`;
+          if (tEnd && tEnd.value) tEnd.value = `${this.selectedYear}-${tEnd.value.slice(5)}`;
+          this.loadAndRender();
+        });
+      }
+
+      const btnRefresh = document.getElementById('btnRefreshCuti');
+      if (btnRefresh) {
+        btnRefresh.addEventListener('click', () => this.loadAndRender());
+      }
+
+      const pegSel = document.getElementById('cutiInputPegawai');
+      if (pegSel) {
+        pegSel.addEventListener('change', () => {
+          this.renderStatCards();
+          this.updateSlotAndDurationPreview(false);
+        });
+      }
+
+      const jenisSel = document.getElementById('cutiInputJenis');
+      if (jenisSel) {
+        jenisSel.addEventListener('change', () => {
+          this.updateJenisRuleBanner();
+          this.updateSlotAndDurationPreview(false);
+        });
+      }
+
+      ['cutiInputTglMulai', 'cutiInputTglSelesai'].forEach((id) => {
+        const el = document.getElementById(id);
+        if (el) {
+          el.addEventListener('change', () => this.updateSlotAndDurationPreview(true));
+        }
+      });
+
+      const daysEl = document.getElementById('cutiInputJumlahHari');
+      if (daysEl) {
+        daysEl.addEventListener('input', () => this.updateSlotAndDurationPreview(false));
+      }
+
+      const btnSubmit = document.getElementById('btnSubmitCuti');
+      if (btnSubmit) {
+        btnSubmit.addEventListener('click', () => this.submitPengajuan());
+      }
+
+      const tabList = document.getElementById('tabBtnCutiList');
+      const tabRekap = document.getElementById('tabBtnCutiRekap');
+      if (tabList) tabList.addEventListener('click', () => this.switchTab('list'));
+      if (tabRekap) tabRekap.addEventListener('click', () => this.switchTab('rekap'));
+
+      const filtersWrap = document.getElementById('cutiStatusFilters');
+      if (filtersWrap) {
+        filtersWrap.addEventListener('click', (e) => {
+          const btn = e.target.closest('.cuti-filter-pill');
+          if (!btn) return;
+          filtersWrap.querySelectorAll('.cuti-filter-pill').forEach(b => b.classList.remove('active'));
+          btn.classList.add('active');
+          this.statusFilter = btn.getAttribute('data-filter') || 'all';
+          this.renderRequestList();
+        });
+      }
+
+      const searchEl = document.getElementById('cutiSearchInput');
+      if (searchEl) {
+        searchEl.addEventListener('input', (e) => {
+          this.searchFilter = (e.target.value || '').toLowerCase().trim();
+          this.renderRequestList();
+        });
+      }
+
+      const rekapSearchEl = document.getElementById('cutiRekapSearchInput');
+      if (rekapSearchEl) {
+        rekapSearchEl.addEventListener('input', (e) => {
+          this.rekapSearchFilter = (e.target.value || '').toLowerCase().trim();
+          this.renderRekapTable();
+        });
+      }
+    },
+
+    switchTab(tab) {
+      this.activeTab = tab;
+      const tList = document.getElementById('tabBtnCutiList');
+      const tRekap = document.getElementById('tabBtnCutiRekap');
+      const pList = document.getElementById('cutiPanelList');
+      const pRekap = document.getElementById('cutiPanelRekap');
+      if (tList) tList.classList.toggle('active', tab === 'list');
+      if (tRekap) tRekap.classList.toggle('active', tab === 'rekap');
+      if (pList) pList.style.display = tab === 'list' ? 'block' : 'none';
+      if (pRekap) pRekap.style.display = tab === 'rekap' ? 'block' : 'none';
+    },
+
+    populatePegawaiDropdown() {
+      const sel = document.getElementById('cutiInputPegawai');
+      if (!sel) return;
+      const actor = getSppdActorContext();
+      const canSelectAny = this.canApproveCuti();
+      const catalog = this.getStaffCatalog();
+
+      let matchedVal = '';
+      let html = '';
+      catalog.forEach((p, idx) => {
+        const { label } = this.classifyKepegawaian(p.golongan, p.nip);
+        const isMe = this.doesCutiPersonMatch(p, actor);
+        const optVal = (isMe && !p.username && actor.username) ? actor.username : (p.username || p.optionKey);
+        if (isMe) matchedVal = optVal;
+        html += `<option value="${escapeHtmlHelper(optVal)}" data-nama="${escapeHtmlHelper(p.nama)}" data-nip="${escapeHtmlHelper(p.nip)}" ${isMe ? 'selected' : ''}>${p.no || (idx + 1)}. ${escapeHtmlHelper(p.nama)} — ${escapeHtmlHelper(label)}</option>`;
+      });
+
+      if (!matchedVal && !canSelectAny && (actor.username || actor.nama)) {
+        matchedVal = actor.username || `staff_${cleanSppdNama(actor.nama).replace(/\s+/g, '_')}`;
+        html = `<option value="${escapeHtmlHelper(matchedVal)}" data-nama="${escapeHtmlHelper(actor.nama || actor.username)}" data-nip="${escapeHtmlHelper(actor.nip || '-')}" selected>${escapeHtmlHelper(actor.nama || actor.username)}</option>` + html;
+      }
+
+      const prevVal = sel.value;
+      sel.innerHTML = html;
+      if (!canSelectAny) {
+        if (matchedVal) sel.value = matchedVal;
+        sel.disabled = true;
+      } else {
+        sel.disabled = false;
+        if (prevVal && Array.from(sel.options).some(o => o.value === prevVal)) {
+          sel.value = prevVal;
+        } else if (matchedVal) {
+          sel.value = matchedVal;
+        }
+      }
+
+      if (window.SearchableSelect) {
+        const inst = window.SearchableSelect.enhance(sel);
+        if (inst && inst.wrap && inst.trigger) {
+          inst.wrap.classList.toggle('is-disabled', !!sel.disabled);
+          inst.trigger.style.opacity = sel.disabled ? '0.68' : '';
+          inst.trigger.style.cursor = sel.disabled ? 'not-allowed' : '';
+          inst.trigger.setAttribute('aria-disabled', sel.disabled ? 'true' : 'false');
+          if (typeof inst.sync === 'function') inst.sync();
+        }
+      }
+
+      const hint = document.getElementById('cutiPegawaiLockHint');
+      if (hint) {
+        if (!canSelectAny) {
+          hint.style.display = 'block';
+          hint.textContent = `🔒 Pengajuan cuti dikunci ke akun ${actor.nama || actor.username}.`;
+        } else {
+          hint.style.display = 'none';
+        }
+      }
+    },
+
+    getActiveStaffBalance() {
+      const sel = document.getElementById('cutiInputPegawai');
+      const opt = (sel && sel.selectedIndex >= 0) ? sel.options[sel.selectedIndex] : null;
+      const targetUser = (sel && sel.value) ? sel.value.trim().toLowerCase() : getSppdActorContext().username.toLowerCase();
+      const targetNama = (opt && opt.getAttribute('data-nama')) ? cleanSppdNama(opt.getAttribute('data-nama')) : cleanSppdNama(getSppdActorContext().nama);
+      const targetNip = (opt && opt.getAttribute('data-nip')) ? normalizeSppdNip(opt.getAttribute('data-nip')) : normalizeSppdNip(getSppdActorContext().nip);
+
+      const targetRef = { username: targetUser, nama: targetNama, nip: targetNip };
+      let bal = this.balances.find(b => this.doesCutiPersonMatch(b, targetRef));
+      if (!bal && this.balances.length > 0) bal = this.balances[0];
+      if (!bal) {
+        const st = this.getStaffCatalog().find(s => this.doesCutiPersonMatch(s, targetRef)) || this.getStaffCatalog()[0] || {};
+        const { isAsn, label } = this.classifyKepegawaian(st.golongan, st.nip);
+        return {
+          tahun: Number(this.selectedYear) || new Date().getFullYear(),
+          username: st.username || targetUser,
+          nama: st.nama || '-',
+          nip: st.nip || '-',
+          jabatan: st.jabatan || '-',
+          golongan: st.golongan || 'BLUD',
+          is_asn: isAsn,
+          status_kepegawaian: label,
+          jatah_dasar: 12,
+          tambahan_tahun_lalu: 0,
+          total_jatah: 12,
+          terpakai_disetujui: 0,
+          terpakai_pending: 0,
+          total_terpakai: 0,
+          sisa_cuti: 12,
+          cuti_sakit_hari: 0
+        };
+      }
+      return bal;
+    },
+
+    async loadAndRender() {
+      this.populatePegawaiDropdown();
+      const res = await CloudflareDB.fetchCutiData(this.selectedYear);
+      let pendingCount = 0;
+
+      if (res && res.success) {
+        this.requests = Array.isArray(res.requests) ? res.requests : [];
+        this.balances = Array.isArray(res.balances) ? res.balances : [];
+        this.dailySlots = res.daily_slots || {};
+        pendingCount = Number(res.pending_acc_count || 0);
+      } else {
+        const fb = this.computeLocalFallbackState(this.selectedYear);
+        this.requests = fb.requests;
+        this.balances = fb.balances;
+        this.dailySlots = fb.dailySlots;
+        pendingCount = fb.pendingCount;
+      }
+
+      // Sync sidebar & tab pending ACC badges
+      const sideBadge = document.getElementById('sidebarCutiPendingBadge');
+      const tabBadge = document.getElementById('cutiTabPendingBadge');
+      const myPending = this.requests.filter(r => r.jenis_cuti === 'Cuti Tahunan' && r.status_acc === 'Belum ACC Kepala Puskesmas').length;
+      const badgeVal = this.canApproveCuti() ? pendingCount : myPending;
+      if (sideBadge) {
+        sideBadge.textContent = String(badgeVal);
+        sideBadge.style.display = badgeVal > 0 ? 'inline-flex' : 'none';
+      }
+      if (tabBadge) {
+        tabBadge.textContent = `${myPending} Belum ACC`;
+        tabBadge.style.display = myPending > 0 ? 'inline-flex' : 'none';
+      }
+
+      this.renderStatCards();
+      this.updateJenisRuleBanner();
+      this.updateSlotAndDurationPreview(false);
+      this.renderRequestList();
+      this.renderRekapTable();
+    },
+
+    renderStatCards() {
+      const bal = this.getActiveStaffBalance();
+      const jatahEl = document.getElementById('cutiStatJatahDasar');
+      const katEl = document.getElementById('cutiStatKategori');
+      const carryEl = document.getElementById('cutiStatCarryOver');
+      const carryRuleEl = document.getElementById('cutiStatCarryRule');
+      const sisaEl = document.getElementById('cutiStatSisa');
+      const terpakaiEl = document.getElementById('cutiStatTerpakaiInfo');
+      const sakitEl = document.getElementById('cutiStatSakit');
+
+      if (jatahEl) jatahEl.textContent = `${bal.jatah_dasar || 12} Hari`;
+      if (katEl) katEl.textContent = `${bal.nama} • ${bal.status_kepegawaian}`;
+      if (carryEl) carryEl.textContent = bal.tambahan_tahun_lalu > 0 ? `+${bal.tambahan_tahun_lalu} Hari` : '0 Hari';
+      if (carryRuleEl) {
+        carryRuleEl.textContent = bal.is_asn
+          ? (bal.tambahan_tahun_lalu > 0 ? `Bonus ASN (sisa ${bal.tahun - 1} > 6 hari) • Total: ${bal.total_jatah} hr` : `ASN: sisa ${bal.tahun - 1} ≤ 6 / belum ada data → +0`)
+          : `Non-ASN: Reset ke 12 hari setiap ganti tahun`;
+      }
+      if (sisaEl) sisaEl.textContent = `${bal.sisa_cuti} Hari`;
+      if (terpakaiEl) terpakaiEl.textContent = `Disetujui: ${bal.terpakai_disetujui} hr • Belum ACC: ${bal.terpakai_pending} hr${bal.terpakai_awal ? ` • Awal: ${bal.terpakai_awal} hr` : ''}`;
+      if (sakitEl) sakitEl.textContent = `${bal.cuti_sakit_hari || 0} Hari`;
+    },
+
+    updateJenisRuleBanner() {
+      const jenis = document.getElementById('cutiInputJenis')?.value || 'Cuti Tahunan';
+      const banner = document.getElementById('cutiJenisRuleBanner');
+      if (!banner) return;
+      if (jenis === 'Cuti Sakit') {
+        banner.className = 'cuti-rule-banner sick';
+        banner.innerHTML = '🩺 <strong>Cuti Sakit:</strong> Tidak mengurangi jatah Cuti Tahunan 12 hari &amp; tidak terkena batas 2 pegawai/hari.';
+      } else {
+        banner.className = 'cuti-rule-banner annual';
+        banner.innerHTML = '⏳ <strong>Cuti Tahunan:</strong> Memotong jatah cuti tahunan, butuh ACC Kepala Puskesmas, &amp; maks. <strong>2 pegawai/hari</strong>.';
+      }
+    },
+
+    updateSlotAndDurationPreview(recalcDays = false) {
+      const tMulai = document.getElementById('cutiInputTglMulai')?.value || '';
+      const tSelesai = document.getElementById('cutiInputTglSelesai')?.value || tMulai;
+      const daysInput = document.getElementById('cutiInputJumlahHari');
+      const jenis = document.getElementById('cutiInputJenis')?.value || 'Cuti Tahunan';
+      const banner = document.getElementById('cutiSlotCheckBanner');
+      const submitBtn = document.getElementById('btnSubmitCuti');
+
+      const dates = this.expandWorkingDates(tMulai, tSelesai);
+      if (recalcDays && daysInput && dates.length > 0) {
+        daysInput.value = String(dates.length);
+      }
+
+      const jumlahHari = Math.max(1, parseInt(daysInput?.value || '1', 10));
+      const bal = this.getActiveStaffBalance();
+
+      if (!banner) return;
+      if (!tMulai || !tSelesai || tSelesai < tMulai) {
+        banner.style.display = 'block';
+        banner.className = 'cuti-slot-banner full';
+        banner.innerHTML = '⚠️ Pastikan Tanggal Selesai sama atau setelah Tanggal Mulai.';
+        if (submitBtn) submitBtn.disabled = true;
+        return;
+      }
+
+      if (jenis === 'Cuti Sakit') {
+        banner.style.display = 'block';
+        banner.className = 'cuti-slot-banner ok';
+        banner.innerHTML = `✓ Pengajuan <strong>Cuti Sakit (${jumlahHari} hari)</strong> siap dikirim — jatah Cuti Tahunan (${bal.sisa_cuti} hari) tetap utuh.`;
+        if (submitBtn) submitBtn.disabled = false;
+        return;
+      }
+
+      // Cek slot harian max 2 pegawai/hari
+      const fullDates = [];
+      const slotDetails = [];
+      dates.forEach((d) => {
+        const booked = (this.dailySlots[d] || []).filter(b => String(b.username || '').toLowerCase() !== String(bal.username || '').toLowerCase());
+        const count = booked.length;
+        if (count >= 2) {
+          fullDates.push(`${d} (${booked.map(b => b.nama).join(', ')})`);
+        } else if (count === 1) {
+          slotDetails.push(`${d}: 1/2 terisi (${booked[0].nama})`);
+        }
+      });
+
+      const insufficientQuota = jumlahHari > bal.sisa_cuti;
+
+      if (fullDates.length > 0) {
+        banner.style.display = 'block';
+        banner.className = 'cuti-slot-banner full';
+        banner.innerHTML = `❌ <strong>Slot Cuti Tahunan Penuh (Maks. 2 Pegawai/Hari):</strong><br>${fullDates.map(escapeHtmlHelper).join('<br>')}`;
+        if (submitBtn) submitBtn.disabled = true;
+      } else if (insufficientQuota) {
+        banner.style.display = 'block';
+        banner.className = 'cuti-slot-banner full';
+        banner.innerHTML = `❌ Sisa Cuti Tahunan (${bal.sisa_cuti} hari) tidak cukup untuk ${jumlahHari} hari.`;
+        if (submitBtn) submitBtn.disabled = true;
+      } else if (slotDetails.length > 0) {
+        banner.style.display = 'block';
+        banner.className = 'cuti-slot-banner warn';
+        banner.innerHTML = `⚠️ Masih tersedia slot (maks 2/hari): ${slotDetails.map(escapeHtmlHelper).join(' • ')}. Sisa jatah Anda setelah ajuan: <strong>${bal.sisa_cuti - jumlahHari} hari</strong>.`;
+        if (submitBtn) submitBtn.disabled = false;
+      } else {
+        banner.style.display = 'block';
+        banner.className = 'cuti-slot-banner ok';
+        banner.innerHTML = `✓ Tanggal tersedia (0/2 pegawai terisi). Setelah pengajuan (${jumlahHari} hari), sisa kuota: <strong>${bal.sisa_cuti - jumlahHari} hari</strong>.`;
+        if (submitBtn) submitBtn.disabled = false;
+      }
+    },
+
+    async submitPengajuan() {
+      const bal = this.getActiveStaffBalance();
+      const jenis = document.getElementById('cutiInputJenis')?.value || 'Cuti Tahunan';
+      const tglMulai = document.getElementById('cutiInputTglMulai')?.value || '';
+      const tglSelesai = document.getElementById('cutiInputTglSelesai')?.value || tglMulai;
+      const jumlahHari = Math.max(1, parseInt(document.getElementById('cutiInputJumlahHari')?.value || '1', 10));
+      const alasan = (document.getElementById('cutiInputAlasan')?.value || '').trim();
+      const alamat = (document.getElementById('cutiInputAlamat')?.value || '').trim();
+      const noHp = (document.getElementById('cutiInputNoHp')?.value || '').trim();
+      const lampiran = (document.getElementById('cutiInputLampiran')?.value || '').trim();
+
+      if (!tglMulai || !tglSelesai || tglSelesai < tglMulai) {
+        showToast('Tanggal mulai dan selesai cuti wajib diisi dengan benar.', 'error');
+        return;
+      }
+
+      const staffObj = this.getStaffCatalog().find(s => this.doesCutiPersonMatch(s, bal)) || {};
+      const payload = {
+        id: `cuti-${Date.now()}-${Math.random().toString(36).substr(2, 5)}`,
+        username: bal.username,
+        petugas_nip: bal.nip,
+        petugas_nama: bal.nama,
+        jabatan: staffObj.jabatan || bal.jabatan || '-',
+        golongan: staffObj.golongan || bal.golongan || 'BLUD',
+        jenis_cuti: jenis,
+        tanggal_mulai: tglMulai,
+        tanggal_selesai: tglSelesai,
+        jumlah_hari: jumlahHari,
+        tahun: parseInt(tglMulai.slice(0, 4), 10) || this.selectedYear,
+        alasan,
+        alamat_selama_cuti: alamat,
+        no_hp: noHp,
+        lampiran_url: lampiran
+      };
+
+      const res = await CloudflareDB.saveCutiRequest(payload);
+      if (res && res.isLocalFallback) {
+        // Local validation + localStorage fallback for offline/static server
+        const fb = this.computeLocalFallbackState(payload.tahun);
+        if (jenis === 'Cuti Tahunan') {
+          const dates = this.expandWorkingDates(tglMulai, tglSelesai);
+          for (const d of dates) {
+            const booked = (fb.dailySlots[d] || []).filter(b => b.username.toLowerCase() !== payload.username.toLowerCase());
+            if (booked.length >= 2) {
+              showToast(`Kuota cuti tahunan pada ${d} penuh (maks 2 pegawai/hari).`, 'error');
+              return;
+            }
+          }
+          if (jumlahHari > bal.sisa_cuti) {
+            showToast(`Sisa cuti tahunan tidak cukup (${bal.sisa_cuti} hari).`, 'error');
+            return;
+          }
+        }
+        const localItem = {
+          ...payload,
+          status_kepegawaian: bal.status_kepegawaian,
+          is_asn: bal.is_asn ? 1 : 0,
+          status_acc: jenis === 'Cuti Tahunan' ? 'Belum ACC Kepala Puskesmas' : 'Tercatat (Cuti Sakit)',
+          created_at: new Date().toISOString()
+        };
+        let cur = [];
+        try { cur = JSON.parse(localStorage.getItem(this.getLocalRequestsKey()) || '[]'); } catch (e) {}
+        cur.unshift(localItem);
+        try { localStorage.setItem(this.getLocalRequestsKey(), JSON.stringify(cur)); } catch (e) {}
+        showToast(jenis === 'Cuti Tahunan' ? '✓ Pengajuan Cuti Tahunan dikirim (Belum ACC Kepala Puskesmas).' : '✓ Cuti Sakit tercatat (tidak memotong jatah tahunan).', 'success');
+      } else if (!res || !res.success) {
+        if (typeof Swal !== 'undefined') {
+          Swal.fire({ icon: 'error', title: 'Pengajuan Ditolak', text: (res && res.error) || 'Gagal mengirim pengajuan cuti.', background: '#0f172a', color: '#ffffff' });
+        } else {
+          showToast((res && res.error) || 'Gagal mengajukan cuti.', 'error');
+        }
+        return;
+      } else {
+        showToast(res.message || '✓ Pengajuan cuti berhasil dikirim!', 'success');
+      }
+
+      const alasanEl = document.getElementById('cutiInputAlasan');
+      const lampEl = document.getElementById('cutiInputLampiran');
+      if (alasanEl) alasanEl.value = '';
+      if (lampEl) lampEl.value = '';
+      this.selectedYear = payload.tahun;
+      const yrSel = document.getElementById('cutiSelectYear');
+      if (yrSel && Array.from(yrSel.options).some(o => Number(o.value) === payload.tahun)) yrSel.value = String(payload.tahun);
+      await this.loadAndRender();
+    },
+
+    renderRequestList() {
+      const container = document.getElementById('cutiRequestListContainer');
+      if (!container) return;
+
+      const q = this.searchFilter;
+      const f = this.statusFilter;
+      const canApprove = this.canApproveCuti();
+      const actor = getSppdActorContext();
+
+      const filtered = this.requests.filter((r) => {
+        if (f === 'Cuti Sakit' && r.jenis_cuti !== 'Cuti Sakit') return false;
+        if (f !== 'all' && f !== 'Cuti Sakit' && r.status_acc !== f) return false;
+        if (!q) return true;
+        return `${r.petugas_nama} ${r.alasan} ${r.jenis_cuti} ${r.status_acc}`.toLowerCase().includes(q);
+      });
+
+      if (filtered.length === 0) {
+        container.innerHTML = `<div class="cuti-empty-state">Belum ada pengajuan cuti${f !== 'all' ? ` untuk filter "${escapeHtmlHelper(f)}"` : ''} pada tahun ${this.selectedYear}.</div>`;
+        return;
+      }
+
+      let html = '';
+      filtered.forEach((r) => {
+        let badgeCls = 'pending';
+        let badgeIcon = '⏳';
+        if (r.status_acc === 'Disetujui Kepala Puskesmas') { badgeCls = 'approved'; badgeIcon = '✓'; }
+        else if (r.status_acc === 'Ditolak') { badgeCls = 'rejected'; badgeIcon = '✕'; }
+        else if (r.jenis_cuti === 'Cuti Sakit') { badgeCls = 'sick'; badgeIcon = '🩺'; }
+
+        const isPendingAnnual = r.jenis_cuti === 'Cuti Tahunan' && r.status_acc === 'Belum ACC Kepala Puskesmas';
+        const isOwn = this.doesCutiPersonMatch(r, actor);
+        const canCancel = canApprove || (isOwn && r.status_acc !== 'Disetujui Kepala Puskesmas');
+
+        html += `
+          <div class="cuti-req-card ${isPendingAnnual ? 'pending-acc' : ''}" data-cuti-id="${escapeHtmlHelper(r.id)}">
+            <div class="cuti-req-top">
+              <div>
+                <div class="cuti-req-name">${escapeHtmlHelper(r.petugas_nama)}</div>
+                <div class="cuti-req-meta">${escapeHtmlHelper(r.status_kepegawaian || '-')} • ${escapeHtmlHelper(r.petugas_nip || '-')}</div>
+              </div>
+              <span class="cuti-badge-status ${badgeCls}">${badgeIcon} ${escapeHtmlHelper(r.status_acc)}</span>
+            </div>
+            <div class="cuti-req-details">
+              <div><strong>Jenis:</strong> ${escapeHtmlHelper(r.jenis_cuti)} • <strong>Tanggal:</strong> ${escapeHtmlHelper(r.tanggal_mulai)}${r.tanggal_selesai && r.tanggal_selesai !== r.tanggal_mulai ? ` s/d ${escapeHtmlHelper(r.tanggal_selesai)}` : ''} (<strong>${r.jumlah_hari} hari kerja</strong>)</div>
+              ${r.alasan ? `<div><strong>Alasan:</strong> ${escapeHtmlHelper(r.alasan)}</div>` : ''}
+              ${r.lampiran_url ? `<div><strong>Surat Dokter / Lampiran:</strong> ${escapeHtmlHelper(r.lampiran_url)}</div>` : ''}
+              ${r.approved_by ? `<div><strong>Diproses Oleh:</strong> ${escapeHtmlHelper(r.approved_by)}${r.catatan_acc ? ` — "${escapeHtmlHelper(r.catatan_acc)}"` : ''}</div>` : ''}
+            </div>
+            <div class="cuti-req-actions">
+              ${(canApprove && isPendingAnnual) ? `
+                <button type="button" class="cuti-act-btn approve" data-cuti-action="approve" data-id="${escapeHtmlHelper(r.id)}">✓ ACC Kepala Puskesmas</button>
+                <button type="button" class="cuti-act-btn reject" data-cuti-action="reject" data-id="${escapeHtmlHelper(r.id)}">✕ Tolak</button>
+              ` : ''}
+              <button type="button" class="cuti-act-btn print" data-cuti-action="print" data-id="${escapeHtmlHelper(r.id)}">🖨️ Cetak A4</button>
+              ${canCancel ? `<button type="button" class="cuti-act-btn" data-cuti-action="cancel" data-id="${escapeHtmlHelper(r.id)}" style="color:#fca5a5;">Batalkan</button>` : ''}
+            </div>
+          </div>
+        `;
+      });
+
+      container.innerHTML = html;
+      container.querySelectorAll('[data-cuti-action]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const act = btn.getAttribute('data-cuti-action');
+          const id = btn.getAttribute('data-id');
+          if (act === 'approve') this.handleApprove(id, 'approve');
+          else if (act === 'reject') this.handleApprove(id, 'reject');
+          else if (act === 'cancel') this.handleCancel(id);
+          else if (act === 'print') this.printCutiForm(id);
+        });
+      });
+    },
+
+    async handleApprove(id, action) {
+      let catatan = '';
+      if (action === 'reject' && typeof Swal !== 'undefined') {
+        const res = await Swal.fire({
+          title: 'Tolak Pengajuan Cuti?',
+          input: 'text',
+          inputPlaceholder: 'Tuliskan alasan penolakan (opsional)...',
+          showCancelButton: true,
+          confirmButtonText: 'Tolak Pengajuan',
+          cancelButtonText: 'Batal',
+          confirmButtonColor: '#ef4444',
+          background: '#0f172a',
+          color: '#ffffff'
+        });
+        if (!res.isConfirmed) return;
+        catatan = res.value || '';
+      }
+      const apiRes = await CloudflareDB.approveCutiRequest(id, action, catatan);
+      if (apiRes && apiRes.isLocalFallback) {
+        let cur = [];
+        try { cur = JSON.parse(localStorage.getItem(this.getLocalRequestsKey()) || '[]'); } catch (e) {}
+        const actor = getSppdActorContext();
+        cur = cur.map(r => r.id === id ? {
+          ...r,
+          status_acc: action === 'approve' ? 'Disetujui Kepala Puskesmas' : 'Ditolak',
+          approved_by: actor.nama || actor.username,
+          approved_at: new Date().toISOString(),
+          catatan_acc: catatan
+        } : r);
+        try { localStorage.setItem(this.getLocalRequestsKey(), JSON.stringify(cur)); } catch (e) {}
+      } else if (!apiRes || !apiRes.success) {
+        showToast((apiRes && apiRes.error) || 'Gagal memproses ACC cuti.', 'error');
+        return;
+      }
+      showToast(action === 'approve' ? '✓ Pengajuan Cuti Tahunan di-ACC!' : 'Pengajuan cuti ditolak (kuota dikembalikan).', action === 'approve' ? 'success' : 'info');
+      await this.loadAndRender();
+    },
+
+    async handleCancel(id) {
+      let ok = true;
+      if (typeof Swal !== 'undefined') {
+        const res = await Swal.fire({
+          title: 'Batalkan Pengajuan Cuti?',
+          text: 'Kuota harian & sisa cuti tahunan akan dikembalikan.',
+          icon: 'warning',
+          showCancelButton: true,
+          confirmButtonText: 'Ya, Batalkan',
+          cancelButtonText: 'Tidak',
+          confirmButtonColor: '#ef4444',
+          background: '#0f172a',
+          color: '#ffffff'
+        });
+        ok = res.isConfirmed;
+      }
+      if (!ok) return;
+
+      const apiRes = await CloudflareDB.cancelCutiRequest(id);
+      if (apiRes && apiRes.isLocalFallback) {
+        let cur = [];
+        try { cur = JSON.parse(localStorage.getItem(this.getLocalRequestsKey()) || '[]'); } catch (e) {}
+        cur = cur.filter(r => r.id !== id);
+        try { localStorage.setItem(this.getLocalRequestsKey(), JSON.stringify(cur)); } catch (e) {}
+      } else if (!apiRes || !apiRes.success) {
+        showToast((apiRes && apiRes.error) || 'Gagal membatalkan pengajuan.', 'error');
+        return;
+      }
+      showToast('✓ Pengajuan cuti dibatalkan.', 'info');
+      await this.loadAndRender();
+    },
+
+    renderRekapTable() {
+      const tbody = document.getElementById('cutiRekapTableBody');
+      const actTh = document.getElementById('cutiRekapActionTh');
+      const canAdjust = this.canApproveCuti();
+      if (actTh) actTh.style.display = canAdjust ? 'table-cell' : 'none';
+      if (!tbody) return;
+
+      const q = this.rekapSearchFilter;
+      const filtered = this.balances.filter((b) => {
+        if (!q) return true;
+        return `${b.nama} ${b.status_kepegawaian} ${b.nip}`.toLowerCase().includes(q);
+      });
+
+      if (filtered.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="${canAdjust ? 8 : 7}" style="text-align:center;color:#94a3b8;padding:20px;">Tidak ada data pegawai.</td></tr>`;
+      } else {
+        tbody.innerHTML = filtered.map((b) => `
+          <tr>
+            <td><strong>${escapeHtmlHelper(b.nama)}</strong><div style="font-size:10.5px;color:#94a3b8;">${escapeHtmlHelper(b.nip)}</div></td>
+            <td><span style="font-size:10.5px;padding:2px 7px;border-radius:999px;background:${b.is_asn ? 'rgba(16,185,129,0.16);color:#34d399;' : 'rgba(148,163,184,0.16);color:#cbd5e1;'}">${escapeHtmlHelper(b.status_kepegawaian)}</span></td>
+            <td>${b.jatah_dasar}</td>
+            <td style="color:${b.tambahan_tahun_lalu > 0 ? '#fbbf24' : '#94a3b8'};font-weight:700;">${b.tambahan_tahun_lalu > 0 ? `+${b.tambahan_tahun_lalu}` : '0'}</td>
+            <td>${b.total_terpakai}${b.terpakai_pending > 0 ? ` <span style="color:#fbbf24;font-size:10.5px;">(${b.terpakai_pending} pending)</span>` : ''}</td>
+            <td style="font-weight:800;color:${b.sisa_cuti > 0 ? '#38bdf8' : '#f87171'};">${b.sisa_cuti} hr</td>
+            <td>${b.cuti_sakit_hari || 0} hr</td>
+            ${canAdjust ? `<td><button type="button" class="cuti-act-btn" data-adjust-user="${escapeHtmlHelper(b.username)}">⚙️ Atur</button></td>` : ''}
+          </tr>
+        `).join('');
+
+        tbody.querySelectorAll('[data-adjust-user]').forEach((btn) => {
+          btn.addEventListener('click', () => this.openAdjustDialog(btn.getAttribute('data-adjust-user')));
+        });
+      }
+
+      // Render Booked Daily Slots overview (max 2/day)
+      const slotsPanel = document.getElementById('cutiBookedDaysPanel');
+      if (slotsPanel) {
+        const bookedEntries = Object.entries(this.dailySlots || {}).sort((a, b) => a[0].localeCompare(b[0]));
+        if (bookedEntries.length === 0) {
+          slotsPanel.innerHTML = `<div style="font-size:11.5px;color:#94a3b8;">Belum ada tanggal yang terisi Cuti Tahunan pada tahun ${this.selectedYear} (semua tanggal masih tersedia 0/2 pegawai).</div>`;
+        } else {
+          slotsPanel.innerHTML = `
+            <div style="font-size:12px;font-weight:700;color:#e2e8f0;margin-bottom:8px;">📅 Jadwal Slot Cuti Tahunan Terisi (${this.selectedYear} • Maks 2 Pegawai/Hari):</div>
+            <div style="display:flex;flex-wrap:wrap;gap:8px;">
+              ${bookedEntries.map(([d, list]) => {
+                const isFull = list.length >= 2;
+                return `<div style="padding:5px 10px;border-radius:8px;font-size:11px;border:1px solid ${isFull ? 'rgba(239,68,68,0.45);background:rgba(239,68,68,0.12);color:#fca5a5;' : 'rgba(245,158,11,0.4);background:rgba(245,158,11,0.1);color:#fde68a;'}"><strong>${escapeHtmlHelper(d)}</strong> (${list.length}/2): ${list.map(x => escapeHtmlHelper(x.nama)).join(', ')}</div>`;
+              }).join('')}
+            </div>
+          `;
+        }
+      }
+    },
+
+    async openAdjustDialog(username) {
+      const bal = this.balances.find(b => b.username === username);
+      if (!bal || typeof Swal === 'undefined') return;
+      const { value, isConfirmed } = await Swal.fire({
+        title: `Atur Saldo Cuti (${bal.tahun})`,
+        html: `
+          <div style="text-align:left;font-size:12.5px;color:#cbd5e1;">
+            <div style="margin-bottom:10px;"><strong>${escapeHtmlHelper(bal.nama)}</strong> (${escapeHtmlHelper(bal.status_kepegawaian)})</div>
+            <label style="display:block;margin-bottom:4px;">Cuti Tahunan Sudah Terpakai di Luar Aplikasi (Hari):</label>
+            <input id="swalCutiAwalUsed" type="number" min="0" max="18" class="swal2-input" style="margin:0 0 12px 0;width:100%;" value="${bal.terpakai_awal || 0}">
+            ${bal.is_asn ? `
+              <label style="display:block;margin-bottom:4px;">Tambahan Sisa Tahun Lalu (Kosongkan = Otomatis >6 dapat +6):</label>
+              <input id="swalCutiCarry" type="number" min="0" max="6" class="swal2-input" style="margin:0 0 12px 0;width:100%;" value="${bal.tambahan_tahun_lalu || ''}" placeholder="0 atau 6">
+            ` : '<div style="font-size:11px;color:#94a3b8;margin-bottom:10px;">Non-ASN tidak mendapat tambahan sisa tahun lalu (selalu reset 12).</div>'}
+            <label style="display:block;margin-bottom:4px;">Catatan:</label>
+            <input id="swalCutiNote" type="text" class="swal2-input" style="margin:0;width:100%;" value="${escapeHtmlHelper(bal.catatan_penyesuaian || '')}" placeholder="Keterangan...">
+          </div>
+        `,
+        showCancelButton: true,
+        confirmButtonText: '💾 Simpan Saldo',
+        cancelButtonText: 'Batal',
+        background: '#0f172a',
+        color: '#ffffff',
+        preConfirm: () => {
+          const used = parseInt(document.getElementById('swalCutiAwalUsed')?.value || '0', 10) || 0;
+          const carryRaw = document.getElementById('swalCutiCarry')?.value;
+          const carry = (bal.is_asn && carryRaw !== undefined && carryRaw !== '') ? Math.min(6, Math.max(0, parseInt(carryRaw, 10) || 0)) : null;
+          const note = document.getElementById('swalCutiNote')?.value || '';
+          return { terpakai_awal: used, carry_over_override: carry, catatan: note };
+        }
+      });
+      if (!isConfirmed || !value) return;
+
+      const payload = {
+        tahun: bal.tahun,
+        username: bal.username,
+        petugas_nip: bal.nip,
+        petugas_nama: bal.nama,
+        ...value
+      };
+      const apiRes = await CloudflareDB.adjustCutiBalance(payload);
+      if (apiRes && apiRes.isLocalFallback) {
+        let cur = [];
+        try { cur = JSON.parse(localStorage.getItem(this.getLocalAdjKey()) || '[]'); } catch (e) {}
+        const id = `${bal.tahun}-${bal.username.toLowerCase()}`;
+        const idx = cur.findIndex(x => x.id === id);
+        const rec = { id, ...payload };
+        if (idx >= 0) cur[idx] = rec; else cur.push(rec);
+        try { localStorage.setItem(this.getLocalAdjKey(), JSON.stringify(cur)); } catch (e) {}
+      } else if (!apiRes || !apiRes.success) {
+        showToast((apiRes && apiRes.error) || 'Gagal menyimpan penyesuaian.', 'error');
+        return;
+      }
+      showToast('✓ Penyesuaian saldo cuti berhasil disimpan!', 'success');
+      await this.loadAndRender();
+    },
+
+    printCutiForm(id) {
+      const r = this.requests.find(x => x.id === id);
+      if (!r) return;
+      const bal = this.balances.find(b => b.username === r.username || cleanSppdNama(b.nama) === cleanSppdNama(r.petugas_nama)) || this.getActiveStaffBalance();
+      const logo = getGuaranteedSppdAsset('logo');
+      const win = window.open('', '_blank');
+      if (!win) {
+        showToast('Popup diblokir browser. Izinkan popup untuk mencetak formulir cuti.', 'error');
+        return;
+      }
+      win.document.open();
+      win.document.write(`<!DOCTYPE html>
+<html lang="id"><head><meta charset="UTF-8"><title>Formulir Cuti - ${escapeHtmlHelper(r.petugas_nama)}</title>
+<style>
+  @page { size: A4 portrait; margin: 12mm 16mm; }
+  body { font-family: Arial, Helvetica, sans-serif; font-size: 12px; color: #000; margin: 0; padding: 16px; }
+  .kop { display: flex; align-items: center; position: relative; border-bottom: 3px double #000; padding-bottom: 8px; margin-bottom: 14px; }
+  .kop img { width: 70px; height: 70px; object-fit: contain; margin-right: 12px; }
+  .kop-txt { text-align: center; flex: 1; }
+  .kop-txt h2, .kop-txt h3, .kop-txt p { margin: 2px 0; }
+  table { width: 100%; border-collapse: collapse; margin-bottom: 12px; }
+  th, td { border: 1px solid #000; padding: 6px 8px; text-align: left; font-size: 11.5px; }
+  .sig-grid { display: flex; justify-content: space-between; margin-top: 26px; text-align: center; }
+  .sig-col { width: 44%; }
+  @media print { .no-print { display: none; } body { padding: 0; } }
+</style></head><body>
+  <div class="no-print" style="margin-bottom:12px;text-align:right;">
+    <button onclick="window.print()" style="padding:8px 16px;font-weight:bold;cursor:pointer;">🖨️ Cetak / Save PDF</button>
+  </div>
+  <div class="kop">
+    ${logo ? `<img src="${logo}" alt="Logo">` : ''}
+    <div class="kop-txt">
+      <div style="font-size:13px;">PEMERINTAH KABUPATEN BANDUNG</div>
+      <div style="font-size:16px;font-weight:bold;">DINAS KESEHATAN</div>
+      <div style="font-size:14px;font-weight:bold;">PUSKESMAS BANJARAN KOTA</div>
+      <div style="font-size:10px;">Jl. Pajagalan No. 18 Desa Banjaran Kec. Banjaran Telp. (022) 5945253 Kode Pos: 40377</div>
+    </div>
+  </div>
+  <h3 style="text-align:center;text-decoration:underline;margin:0 0 14px 0;">FORMULIR PERMINTAAN DAN PEMBERIAN CUTI</h3>
+  <table>
+    <tr><th colspan="2">I. DATA PEGAWAI</th></tr>
+    <tr><td style="width:32%;">Nama</td><td>${escapeHtmlHelper(r.petugas_nama)}</td></tr>
+    <tr><td>NIP / NRP</td><td>${escapeHtmlHelper(r.petugas_nip || '-')}</td></tr>
+    <tr><td>Jabatan / Status</td><td>${escapeHtmlHelper(r.jabatan || '-')} (${escapeHtmlHelper(r.status_kepegawaian || '-')})</td></tr>
+    <tr><td>Unit Kerja</td><td>Puskesmas Banjaran Kota</td></tr>
+  </table>
+  <table>
+    <tr><th colspan="2">II. JENIS &amp; LAMANYA CUTI</th></tr>
+    <tr><td style="width:32%;">Jenis Cuti</td><td><strong>${escapeHtmlHelper(r.jenis_cuti)}</strong></td></tr>
+    <tr><td>Tanggal Cuti</td><td>${escapeHtmlHelper(r.tanggal_mulai)} s/d ${escapeHtmlHelper(r.tanggal_selesai)} (${r.jumlah_hari} hari kerja)</td></tr>
+    <tr><td>Alasan Cuti</td><td>${escapeHtmlHelper(r.alasan || '-')}</td></tr>
+    <tr><td>Alamat Selama Cuti</td><td>${escapeHtmlHelper(r.alamat_selama_cuti || '-')} ${r.no_hp ? `(Telp: ${escapeHtmlHelper(r.no_hp)})` : ''}</td></tr>
+    ${r.lampiran_url ? `<tr><td>Keterangan / Surat Dokter</td><td>${escapeHtmlHelper(r.lampiran_url)}</td></tr>` : ''}
+  </table>
+  <table>
+    <tr><th colspan="4">III. CATATAN CUTI TAHUNAN (${r.tahun}) &amp; STATUS ACC</th></tr>
+    <tr><th>Jatah Dasar</th><th>Tambahan Th Lalu</th><th>Terpakai</th><th>Sisa Cuti</th></tr>
+    <tr><td>${bal.jatah_dasar} Hari</td><td>+${bal.tambahan_tahun_lalu} Hari</td><td>${bal.total_terpakai} Hari</td><td><strong>${bal.sisa_cuti} Hari</strong></td></tr>
+    <tr><td>Status Persetujuan</td><td colspan="3"><strong>${escapeHtmlHelper(r.status_acc)}</strong>${r.approved_by ? ` (${escapeHtmlHelper(r.approved_by)})` : ''}</td></tr>
+  </table>
+  <div class="sig-grid">
+    <div class="sig-col">
+      <div>Pemohon,</div>
+      <div style="height:64px;"></div>
+      <div style="font-weight:bold;text-decoration:underline;">${escapeHtmlHelper(r.petugas_nama)}</div>
+      <div>${escapeHtmlHelper(r.petugas_nip || '')}</div>
+    </div>
+    <div class="sig-col">
+      <div>Mengetahui / ACC,<br>Kepala Puskesmas Banjaran Kota</div>
+      <div style="height:48px;display:flex;align-items:center;justify-content:center;font-size:10px;color:#555;">
+        ${r.status_acc === 'Disetujui Kepala Puskesmas' ? '(Disetujui Kepala Puskesmas)' : ''}
+      </div>
+      <div style="font-weight:bold;text-decoration:underline;">dr. Rina Indriati</div>
+      <div>NIP. 19740404 201411 2 001</div>
+    </div>
+  </div>
+</body></html>`);
+      win.document.close();
+    }
+  };
+
+  window.CutiController = CutiController;
+  CutiController.init();
 
   window.DeveloperWebController = DeveloperWebController;
   DeveloperWebController.init();

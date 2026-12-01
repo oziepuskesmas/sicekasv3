@@ -3222,6 +3222,513 @@ async function handleApiRequest(request, env, ctx) {
     }
 
     // ------------------------------------------------------------------------
+    // 7d. PENGAJUAN CUTI PEGAWAI (/api/cuti, /api/cuti/save, /api/cuti/approve, /api/cuti/cancel, /api/cuti/adjust)
+    // ------------------------------------------------------------------------
+    const ensureCutiTables = async () => {
+      await db.prepare(`
+        CREATE TABLE IF NOT EXISTS pengajuan_cuti (
+          id TEXT PRIMARY KEY,
+          username TEXT NOT NULL,
+          petugas_nip TEXT NOT NULL,
+          petugas_nama TEXT NOT NULL,
+          jabatan TEXT,
+          golongan TEXT,
+          status_kepegawaian TEXT NOT NULL,
+          is_asn INTEGER NOT NULL DEFAULT 0,
+          jenis_cuti TEXT NOT NULL DEFAULT 'Cuti Tahunan',
+          tanggal_mulai TEXT NOT NULL,
+          tanggal_selesai TEXT NOT NULL,
+          jumlah_hari INTEGER NOT NULL,
+          tahun INTEGER NOT NULL,
+          alasan TEXT,
+          alamat_selama_cuti TEXT,
+          no_hp TEXT,
+          lampiran_url TEXT,
+          status_acc TEXT NOT NULL DEFAULT 'Belum ACC Kepala Puskesmas',
+          approved_by TEXT,
+          approved_at TEXT,
+          catatan_acc TEXT,
+          created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+          updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        )
+      `).run();
+
+      await db.prepare(`
+        CREATE TABLE IF NOT EXISTS cuti_penyesuaian (
+          id TEXT PRIMARY KEY,
+          tahun INTEGER NOT NULL,
+          username TEXT NOT NULL,
+          petugas_nip TEXT,
+          petugas_nama TEXT,
+          terpakai_awal INTEGER DEFAULT 0,
+          carry_over_override INTEGER,
+          catatan TEXT,
+          updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        )
+      `).run();
+    };
+
+    const classifyCutiKepegawaian = (golongan, nip) => {
+      const g = String(golongan || '').trim().toUpperCase();
+      const n = String(nip || '').trim().toUpperCase();
+      if (g.includes('BLUD') || g.includes('PPTK') || g.includes('HONOR') || g.includes('KONTRAK') || n.startsWith('BLUD') || n.startsWith('873.') || n.startsWith('NRP')) {
+        return { isAsn: false, statusKepegawaian: 'Non-ASN (BLUD / PPTK PW)' };
+      }
+      if (/^(I|II|III|IV|V|VI|VII|VIII|IX|X|XI|XII)$/.test(g) || g.includes('PPPK')) {
+        return { isAsn: true, statusKepegawaian: 'ASN (PPPK)' };
+      }
+      if (/^(I|II|III|IV)\/[A-E]$/.test(g) || /^\d{8}\s*\d{6}/.test(n.replace(/^NIP\.?\s*/i, ''))) {
+        return { isAsn: true, statusKepegawaian: 'ASN (PNS)' };
+      }
+      return { isAsn: false, statusKepegawaian: 'Non-ASN' };
+    };
+
+    const canUserApproveCuti = (dbUser) => {
+      if (!dbUser) return false;
+      if (isSicekasAdminUser(dbUser)) return true;
+      const roleLower = String(dbUser.role || '').toLowerCase();
+      const uname = String(dbUser.username || '').toLowerCase().trim();
+      return roleLower.includes('kepala puskesmas') || uname === 'rina';
+    };
+
+    const expandWorkingCutiDates = (startStr, endStr) => {
+      if (!startStr) return [];
+      const s = new Date(`${startStr}T00:00:00Z`);
+      const e = new Date(`${(endStr || startStr)}T00:00:00Z`);
+      if (isNaN(s.getTime()) || isNaN(e.getTime()) || e < s) return [];
+      const dates = [];
+      const cur = new Date(s.getTime());
+      let guard = 0;
+      while (cur <= e && guard < 90) {
+        if (cur.getUTCDay() !== 0) { // Senin-Sabtu hari kerja Puskesmas (Minggu libur)
+          dates.push(cur.toISOString().slice(0, 10));
+        }
+        cur.setUTCDate(cur.getUTCDate() + 1);
+        guard++;
+      }
+      if (dates.length === 0 && startStr === endStr) {
+        dates.push(startStr);
+      }
+      return dates;
+    };
+
+    const buildCutiDailySlots = (cutiRows, excludeId = '') => {
+      const slotMap = {};
+      (cutiRows || []).forEach((row) => {
+        if (!row || (excludeId && row.id === excludeId)) return;
+        if (row.jenis_cuti !== 'Cuti Tahunan') return;
+        if (row.status_acc !== 'Belum ACC Kepala Puskesmas' && row.status_acc !== 'Disetujui Kepala Puskesmas') return;
+        const dates = expandWorkingCutiDates(row.tanggal_mulai, row.tanggal_selesai);
+        dates.forEach((d) => {
+          if (!slotMap[d]) slotMap[d] = [];
+          const already = slotMap[d].some(x => x.nama === row.petugas_nama && x.username === row.username);
+          if (!already) {
+            slotMap[d].push({
+              id: row.id,
+              username: row.username,
+              nama: row.petugas_nama,
+              status_acc: row.status_acc
+            });
+          }
+        });
+      });
+      return slotMap;
+    };
+
+    const loadAllStaffListForCuti = async () => {
+      const map = new Map();
+      OFFICIAL_39_USERS.forEach((u) => {
+        map.set(u[1].toLowerCase(), {
+          no: u[0],
+          username: u[1],
+          nip: u[3],
+          nipFull: u[4],
+          nama: u[5],
+          jabatan: u[6],
+          golongan: u[7],
+          role: u[8]
+        });
+      });
+      try {
+        const { results } = await db.prepare('SELECT id, username, nip, nip_full, nama, jabatan, golongan, role FROM users').all();
+        (results || []).forEach((u) => {
+          const key = String(u.username || '').trim().toLowerCase();
+          if (!key) return;
+          const prev = map.get(key) || {};
+          map.set(key, {
+            no: prev.no || u.id || 99,
+            username: u.username,
+            nip: u.nip || prev.nip || '-',
+            nipFull: u.nip_full || prev.nipFull || '-',
+            nama: u.nama || prev.nama || u.username,
+            jabatan: u.jabatan || prev.jabatan || '-',
+            golongan: u.golongan || prev.golongan || 'BLUD',
+            role: u.role || prev.role || 'Petugas Puskesmas'
+          });
+        });
+      } catch (e) {}
+      return Array.from(map.values()).sort((a, b) => Number(a.no || 99) - Number(b.no || 99));
+    };
+
+    const computeCutiBalanceForStaff = (staff, year, cutiRows, adjRows) => {
+      const targetYear = parseInt(year, 10) || new Date().getFullYear();
+      const staffMatch = (row) => doesTargetMatchUser(staff, {
+        username: row.username || '',
+        nip: row.petugas_nip || row.nip || '',
+        nama: row.petugas_nama || row.nama || ''
+      });
+
+      const { isAsn, statusKepegawaian } = classifyCutiKepegawaian(staff.golongan, staff.nip);
+
+      const calcYearStats = (yr, depth = 0) => {
+        const rowsInYr = (cutiRows || []).filter(r => Number(r.tahun) === yr && staffMatch(r));
+        const adjInYr = (adjRows || []).find(a => Number(a.tahun) === yr && staffMatch(a)) || null;
+
+        let carryOver = 0;
+        if (adjInYr && adjInYr.carry_over_override !== null && adjInYr.carry_over_override !== undefined && adjInYr.carry_over_override !== '') {
+          carryOver = Number(adjInYr.carry_over_override) || 0;
+        } else if (isAsn && depth < 2) {
+          const prevYr = yr - 1;
+          const prevRows = (cutiRows || []).filter(r => Number(r.tahun) === prevYr && staffMatch(r));
+          const prevAdj = (adjRows || []).find(a => Number(a.tahun) === prevYr && staffMatch(a)) || null;
+          if (prevRows.length > 0 || prevAdj) {
+            const prevStats = calcYearStats(prevYr, depth + 1);
+            // Aturan Puskesmas: khusus ASN, jika sisa akhir tahun > 6 (7..12), tahun berikutnya nambah 6 jatah cuti; jika <= 6 tidak nambah
+            if (prevStats.sisa_cuti > 6) {
+              carryOver = 6;
+            }
+          }
+        }
+        if (!isAsn) {
+          carryOver = 0; // Non-ASN (BLUD/PPTK PW) reset tiap ganti tahun
+        }
+
+        const baseQuota = 12;
+        const totalQuota = baseQuota + carryOver;
+        const terpakaiAwal = adjInYr ? (parseInt(adjInYr.terpakai_awal, 10) || 0) : 0;
+
+        let approvedAnnual = 0;
+        let pendingAnnual = 0;
+        let sickDays = 0;
+        rowsInYr.forEach((r) => {
+          const days = parseInt(r.jumlah_hari, 10) || 0;
+          if (r.jenis_cuti === 'Cuti Sakit') {
+            if (r.status_acc !== 'Ditolak' && r.status_acc !== 'Dibatalkan') sickDays += days;
+          } else {
+            if (r.status_acc === 'Disetujui Kepala Puskesmas') approvedAnnual += days;
+            else if (r.status_acc === 'Belum ACC Kepala Puskesmas') pendingAnnual += days;
+          }
+        });
+
+        const totalUsed = approvedAnnual + pendingAnnual + terpakaiAwal;
+        const sisaCuti = Math.max(0, totalQuota - totalUsed);
+
+        return {
+          tahun: yr,
+          username: staff.username,
+          nip: staff.nip,
+          nama: staff.nama,
+          jabatan: staff.jabatan,
+          golongan: staff.golongan,
+          is_asn: isAsn,
+          status_kepegawaian: statusKepegawaian,
+          jatah_dasar: baseQuota,
+          tambahan_tahun_lalu: carryOver,
+          total_jatah: totalQuota,
+          terpakai_awal: terpakaiAwal,
+          terpakai_disetujui: approvedAnnual,
+          terpakai_pending: pendingAnnual,
+          total_terpakai: totalUsed,
+          sisa_cuti: sisaCuti,
+          cuti_sakit_hari: sickDays,
+          catatan_penyesuaian: adjInYr ? (adjInYr.catatan || '') : ''
+        };
+      };
+
+      return calcYearStats(targetYear, 0);
+    };
+
+    if (pathname === '/api/cuti' && method === 'GET') {
+      try {
+        await ensureCutiTables();
+        const tahun = parseInt(url.searchParams.get('tahun') || String(new Date().getFullYear()), 10);
+        const queryActor = getActorFromQuery(url.searchParams);
+        let actorUser = null;
+        let isPrivileged = true;
+        if (queryActor) {
+          actorUser = await resolveSicekasActor(queryActor);
+          if (!actorUser) {
+            return jsonResponse({ success: false, error: 'Akses Ditolak: Akun petugas tidak terverifikasi.' }, 403);
+          }
+          isPrivileged = canUserApproveCuti(actorUser);
+        }
+
+        const [cutiRes, adjRes, staffList] = await Promise.all([
+          db.prepare('SELECT * FROM pengajuan_cuti ORDER BY created_at DESC').all(),
+          db.prepare('SELECT * FROM cuti_penyesuaian').all(),
+          loadAllStaffListForCuti()
+        ]);
+
+        const allCuti = cutiRes.results || [];
+        const allAdj = adjRes.results || [];
+        const yearCuti = allCuti.filter(r => Number(r.tahun) === tahun);
+
+        // Daily slot availability for Cuti Tahunan (max 2 pegawai/hari) is visible to all users
+        const dailySlots = buildCutiDailySlots(yearCuti);
+        const balances = staffList.map(s => computeCutiBalanceForStaff(s, tahun, allCuti, allAdj));
+
+        const visibleRequests = (actorUser && !isPrivileged)
+          ? yearCuti.filter(r => doesTargetMatchUser(actorUser, { username: r.username, nip: r.petugas_nip, nama: r.petugas_nama }))
+          : yearCuti;
+
+        const visibleBalances = (actorUser && !isPrivileged)
+          ? balances.filter(b => doesTargetMatchUser(actorUser, { username: b.username, nip: b.nip, nama: b.nama }))
+          : balances;
+
+        const pendingCount = yearCuti.filter(r => r.jenis_cuti === 'Cuti Tahunan' && r.status_acc === 'Belum ACC Kepala Puskesmas').length;
+
+        return jsonResponse({
+          success: true,
+          tahun,
+          can_approve: isPrivileged,
+          pending_acc_count: pendingCount,
+          requests: visibleRequests,
+          balances: visibleBalances,
+          daily_slots: dailySlots
+        });
+      } catch (err) {
+        return jsonResponse({ success: false, error: err.message }, 500);
+      }
+    }
+
+    if (pathname === '/api/cuti/save' && method === 'POST') {
+      try {
+        await ensureCutiTables();
+        const item = await request.json();
+        const actorUser = item.actor ? await resolveSicekasActor(item.actor) : null;
+        if (item.actor && !actorUser) {
+          return jsonResponse({ success: false, error: 'Akses Ditolak: Akun petugas tidak terverifikasi.' }, 403);
+        }
+
+        const isPrivileged = actorUser ? canUserApproveCuti(actorUser) : true;
+        const staffList = await loadAllStaffListForCuti();
+        let targetStaff = staffList.find(s =>
+          (item.username && s.username.toLowerCase() === String(item.username).trim().toLowerCase()) ||
+          (item.petugas_nama && s.nama.toLowerCase() === String(item.petugas_nama).trim().toLowerCase())
+        );
+
+        if (actorUser && !isPrivileged) {
+          if (targetStaff && !doesTargetMatchUser(actorUser, { username: targetStaff.username, nip: targetStaff.nip, nama: targetStaff.nama })) {
+            return jsonResponse({ success: false, error: 'Akses Ditolak: Anda hanya dapat mengajukan cuti atas nama akun Anda sendiri!' }, 403);
+          }
+          if (!targetStaff) {
+            targetStaff = staffList.find(s => s.username.toLowerCase() === String(actorUser.username).toLowerCase()) || {
+              username: actorUser.username,
+              nip: actorUser.nip || '-',
+              nama: actorUser.nama || actorUser.username,
+              jabatan: '-',
+              golongan: 'BLUD'
+            };
+          }
+        }
+        if (!targetStaff) {
+          return jsonResponse({ success: false, error: 'Data pegawai pengaju cuti tidak ditemukan.' }, 400);
+        }
+
+        const jenisCuti = item.jenis_cuti === 'Cuti Sakit' ? 'Cuti Sakit' : 'Cuti Tahunan';
+        const tglMulai = String(item.tanggal_mulai || '').trim();
+        const tglSelesai = String(item.tanggal_selesai || tglMulai).trim();
+        if (!tglMulai || !tglSelesai || tglSelesai < tglMulai) {
+          return jsonResponse({ success: false, error: 'Rentang tanggal mulai dan tanggal selesai cuti tidak valid!' }, 400);
+        }
+
+        const workDates = expandWorkingCutiDates(tglMulai, tglSelesai);
+        const jumlahHari = Math.max(1, parseInt(item.jumlah_hari, 10) || workDates.length || 1);
+        const tahun = parseInt(tglMulai.slice(0, 4), 10) || new Date().getFullYear();
+
+        const [cutiRes, adjRes] = await Promise.all([
+          db.prepare('SELECT * FROM pengajuan_cuti').all(),
+          db.prepare('SELECT * FROM cuti_penyesuaian').all()
+        ]);
+        const allCuti = cutiRes.results || [];
+        const allAdj = adjRes.results || [];
+        const id = item.id || `cuti-${Date.now()}-${Math.random().toString(36).substr(2, 5)}`;
+
+        if (jenisCuti === 'Cuti Tahunan') {
+          // 1. Validasi batas maksimal 2 pegawai per hari untuk Cuti Tahunan
+          const slots = buildCutiDailySlots(allCuti.filter(r => Number(r.tahun) === tahun), id);
+          for (const d of workDates) {
+            const booked = slots[d] || [];
+            const bookedOthers = booked.filter(b => b.username.toLowerCase() !== targetStaff.username.toLowerCase());
+            if (bookedOthers.length >= 2) {
+              const names = bookedOthers.map(b => b.nama).join(', ');
+              return jsonResponse({
+                success: false,
+                error: `Kuota cuti tahunan pada tanggal ${d} sudah penuh (maksimal 2 pegawai per hari — sudah diajukan oleh: ${names}).`
+              }, 400);
+            }
+          }
+
+          // 2. Validasi sisa saldo cuti tahunan pegawai
+          const otherRows = allCuti.filter(r => r.id !== id);
+          const bal = computeCutiBalanceForStaff(targetStaff, tahun, otherRows, allAdj);
+          if (jumlahHari > bal.sisa_cuti) {
+            return jsonResponse({
+              success: false,
+              error: `Sisa jatah Cuti Tahunan ${targetStaff.nama} tahun ${tahun} tinggal ${bal.sisa_cuti} hari (tidak mencukupi untuk ${jumlahHari} hari).`
+            }, 400);
+          }
+        }
+
+        const { isAsn, statusKepegawaian } = classifyCutiKepegawaian(targetStaff.golongan, targetStaff.nip);
+        // Cuti Tahunan wajib menunggu ACC Kepala Puskesmas; Cuti Sakit langsung tercatat dan tidak memotong kuota tahunan
+        const statusAcc = jenisCuti === 'Cuti Tahunan' ? 'Belum ACC Kepala Puskesmas' : 'Tercatat (Cuti Sakit)';
+
+        await db.prepare(`
+          INSERT INTO pengajuan_cuti (
+            id, username, petugas_nip, petugas_nama, jabatan, golongan, status_kepegawaian, is_asn,
+            jenis_cuti, tanggal_mulai, tanggal_selesai, jumlah_hari, tahun, alasan, alamat_selama_cuti, no_hp, lampiran_url, status_acc, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+        `).bind(
+          id,
+          targetStaff.username,
+          targetStaff.nip || '-',
+          targetStaff.nama,
+          targetStaff.jabatan || '-',
+          targetStaff.golongan || 'BLUD',
+          statusKepegawaian,
+          isAsn ? 1 : 0,
+          jenisCuti,
+          tglMulai,
+          tglSelesai,
+          jumlahHari,
+          tahun,
+          String(item.alasan || '').trim(),
+          String(item.alamat_selama_cuti || '').trim(),
+          String(item.no_hp || '').trim(),
+          String(item.lampiran_url || '').trim(),
+          statusAcc
+        ).run();
+
+        const created = await db.prepare('SELECT * FROM pengajuan_cuti WHERE id = ?').bind(id).first();
+        return jsonResponse({
+          success: true,
+          id,
+          item: created,
+          message: jenisCuti === 'Cuti Tahunan'
+            ? 'Pengajuan Cuti Tahunan masuk ke daftar dengan status Belum ACC Kepala Puskesmas.'
+            : 'Pengajuan Cuti Sakit tercatat tanpa mengurangi jatah Cuti Tahunan.'
+        });
+      } catch (err) {
+        return jsonResponse({ success: false, error: err.message }, 500);
+      }
+    }
+
+    if (pathname === '/api/cuti/approve' && method === 'POST') {
+      try {
+        await ensureCutiTables();
+        const body = await request.json();
+        const { id, action, catatan_acc, actor } = body;
+        if (!id || !action) {
+          return jsonResponse({ success: false, error: 'ID dan aksi persetujuan wajib diisi!' }, 400);
+        }
+
+        const actorUser = actor ? await resolveSicekasActor(actor) : null;
+        if (!actorUser || !canUserApproveCuti(actorUser)) {
+          return jsonResponse({ success: false, error: 'Akses Ditolak: Hanya Kepala Puskesmas atau Admin yang berwenang melakukan ACC/Penolakan cuti!' }, 403);
+        }
+
+        const existing = await db.prepare('SELECT * FROM pengajuan_cuti WHERE id = ?').bind(id).first();
+        if (!existing) {
+          return jsonResponse({ success: false, error: 'Data pengajuan cuti tidak ditemukan.' }, 404);
+        }
+
+        const newStatus = action === 'approve' ? 'Disetujui Kepala Puskesmas' : 'Ditolak';
+        const nowIso = new Date().toISOString();
+        await db.prepare(`
+          UPDATE pengajuan_cuti
+          SET status_acc = ?, approved_by = ?, approved_at = ?, catatan_acc = ?, updated_at = CURRENT_TIMESTAMP
+          WHERE id = ?
+        `).bind(newStatus, actorUser.nama || actorUser.username, nowIso, String(catatan_acc || '').trim(), id).run();
+
+        return jsonResponse({
+          success: true,
+          id,
+          status_acc: newStatus,
+          approved_by: actorUser.nama || actorUser.username,
+          approved_at: nowIso
+        });
+      } catch (err) {
+        return jsonResponse({ success: false, error: err.message }, 500);
+      }
+    }
+
+    if (pathname === '/api/cuti/cancel' && method === 'POST') {
+      try {
+        await ensureCutiTables();
+        const body = await request.json();
+        const { id, actor } = body;
+        if (!id) return jsonResponse({ success: false, error: 'ID cuti wajib disertakan.' }, 400);
+
+        const existing = await db.prepare('SELECT * FROM pengajuan_cuti WHERE id = ?').bind(id).first();
+        if (!existing) return jsonResponse({ success: false, error: 'Pengajuan cuti tidak ditemukan.' }, 404);
+
+        const actorUser = actor ? await resolveSicekasActor(actor) : null;
+        if (!actorUser) return jsonResponse({ success: false, error: 'Akses Ditolak: Akun tidak terverifikasi.' }, 403);
+
+        const isPrivileged = canUserApproveCuti(actorUser);
+        if (!isPrivileged) {
+          if (!doesTargetMatchUser(actorUser, { username: existing.username, nip: existing.petugas_nip, nama: existing.petugas_nama })) {
+            return jsonResponse({ success: false, error: 'Akses Ditolak: Tidak dapat membatalkan pengajuan cuti petugas lain!' }, 403);
+          }
+          if (existing.status_acc === 'Disetujui Kepala Puskesmas') {
+            return jsonResponse({ success: false, error: 'Cuti yang sudah di-ACC Kepala Puskesmas hanya dapat dibatalkan oleh Admin/Kepala Puskesmas.' }, 403);
+          }
+        }
+
+        await db.prepare('DELETE FROM pengajuan_cuti WHERE id = ?').bind(id).run();
+        return jsonResponse({ success: true, id, message: 'Pengajuan cuti berhasil dibatalkan/dihapus.' });
+      } catch (err) {
+        return jsonResponse({ success: false, error: err.message }, 500);
+      }
+    }
+
+    if (pathname === '/api/cuti/adjust' && method === 'POST') {
+      try {
+        await ensureCutiTables();
+        const body = await request.json();
+        const actorUser = body.actor ? await resolveSicekasActor(body.actor) : null;
+        if (!actorUser || !canUserApproveCuti(actorUser)) {
+          return jsonResponse({ success: false, error: 'Akses Ditolak: Hanya Admin / Kepala Puskesmas yang dapat mengatur saldo awal cuti.' }, 403);
+        }
+
+        const tahun = parseInt(body.tahun, 10) || new Date().getFullYear();
+        const username = String(body.username || '').trim();
+        if (!username) return jsonResponse({ success: false, error: 'Username pegawai wajib diisi.' }, 400);
+
+        const id = `${tahun}-${username.toLowerCase()}`;
+        const terpakaiAwal = Math.max(0, parseInt(body.terpakai_awal, 10) || 0);
+        const carryOverride = (body.carry_over_override !== null && body.carry_over_override !== undefined && body.carry_over_override !== '')
+          ? parseInt(body.carry_over_override, 10)
+          : null;
+
+        await db.prepare(`
+          INSERT INTO cuti_penyesuaian (id, tahun, username, petugas_nip, petugas_nama, terpakai_awal, carry_over_override, catatan, updated_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+          ON CONFLICT(id) DO UPDATE SET
+            terpakai_awal = excluded.terpakai_awal,
+            carry_over_override = excluded.carry_over_override,
+            catatan = excluded.catatan,
+            updated_at = CURRENT_TIMESTAMP
+        `).bind(id, tahun, username, body.petugas_nip || '', body.petugas_nama || '', terpakaiAwal, carryOverride, String(body.catatan || '').trim()).run();
+
+        return jsonResponse({ success: true, id });
+      } catch (err) {
+        return jsonResponse({ success: false, error: err.message }, 500);
+      }
+    }
+
+    // ------------------------------------------------------------------------
     // 8. AUDIT LOGS (/api/audit-logs)
     // ------------------------------------------------------------------------
     if (pathname === '/api/audit-logs' && method === 'GET') {
