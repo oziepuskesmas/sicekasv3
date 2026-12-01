@@ -18485,3 +18485,131 @@ body.theme-light #viewSppdLpt #btnSaveSppdLpt {
   border-color: rgba(15, 118, 110, 0.35) !important;
   color: #0f766e !important;
 }
+
+/* ==========================================================================
+   POA BULANAN HARMONIZATION — CLINICAL SLATE & CIVIC TEAL
+   ========================================================================== */
+#viewPoaBulanan {
+  --poa-panel: #111827;
+  --poa-panel-elev: #192234;
+  --poa-hairline: rgba(148, 163, 184, 0.16);
+  --poa-ink: #f8fafc;
+  --poa-muted: #94a3b8;
+  --poa-teal: #2dd4bf;
+  --poa-sky: #38bdf8;
+}
+
+#viewPoaBulanan .poa-header-card {
+  background: var(--poa-panel);
+  border: 1px solid var(--poa-hairline);
+  border-radius: 14px;
+  padding: 20px 24px;
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+#viewPoaBulanan .poa-icon-box {
+  width: 48px;
+  height: 48px;
+  border-radius: 12px;
+  background: rgba(45, 212, 191, 0.12);
+  border: 1px solid rgba(45, 212, 191, 0.28);
+  color: var(--poa-teal);
+  box-shadow: none;
+}
+
+#viewPoaBulanan .poa-title {
+  color: var(--poa-ink);
+  font-weight: 700;
+}
+
+#viewPoaBulanan .poa-subtitle {
+  color: var(--poa-muted);
+}
+
+#viewPoaBulanan .btn-poa-action {
+  background: var(--poa-panel-elev);
+  border: 1px solid var(--poa-hairline);
+  color: var(--poa-ink);
+  border-radius: 9px;
+  box-shadow: none;
+}
+
+#viewPoaBulanan .btn-poa-action:hover {
+  border-color: rgba(45, 212, 191, 0.45);
+  background: rgba(45, 212, 191, 0.1);
+  transform: none;
+}
+
+#viewPoaBulanan .btn-poa-action.primary {
+  background: rgba(45, 212, 191, 0.14);
+  border-color: rgba(45, 212, 191, 0.42);
+  color: var(--poa-teal);
+}
+
+#viewPoaBulanan .btn-poa-action.primary:hover {
+  background: rgba(45, 212, 191, 0.22);
+  border-color: var(--poa-teal);
+}
+
+#viewPoaBulanan .poa-filter-card,
+#viewPoaBulanan .poa-calendar-wrapper {
+  background: var(--poa-panel);
+  border: 1px solid var(--poa-hairline);
+  border-radius: 14px;
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+#viewPoaBulanan .poa-select {
+  background: var(--poa-panel-elev);
+  border: 1px solid var(--poa-hairline);
+  color: var(--poa-ink);
+  border-radius: 9px;
+}
+
+#viewPoaBulanan .poa-select:focus {
+  border-color: var(--poa-teal);
+  box-shadow: 0 0 0 2px rgba(45, 212, 191, 0.16);
+}
+
+#viewPoaBulanan .btn-poa-filter {
+  background: rgba(56, 189, 248, 0.14);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  color: var(--poa-sky);
+  border-radius: 9px;
+  box-shadow: none;
+}
+
+#viewPoaBulanan .btn-poa-filter:hover {
+  background: rgba(56, 189, 248, 0.22);
+  border-color: var(--poa-sky);
+}
+
+/* Light Mode Parity for POA Bulanan */
+html.theme-light #viewPoaBulanan,
+body.theme-light #viewPoaBulanan {
+  --poa-panel: #ffffff;
+  --poa-panel-elev: #f4f7fa;
+  --poa-hairline: #dce3ec;
+  --poa-ink: #0f172a;
+  --poa-muted: #475569;
+  --poa-teal: #0f766e;
+  --poa-sky: #0369a1;
+}
+
+html.theme-light #viewPoaBulanan .btn-poa-action.primary,
+body.theme-light #viewPoaBulanan .btn-poa-action.primary {
+  background: rgba(15, 118, 110, 0.1);
+  border-color: rgba(15, 118, 110, 0.35);
+  color: #0f766e;
+}
+
+html.theme-light #viewPoaBulanan .btn-poa-filter,
+body.theme-light #viewPoaBulanan .btn-poa-filter {
+  background: rgba(3, 105, 161, 0.1);
+  border-color: rgba(3, 105, 161, 0.32);
+  color: #0369a1;
+}
