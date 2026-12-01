@@ -74,7 +74,7 @@
       }
     })();
   </script>
-  <link rel="stylesheet" href="dashboard.css?v=115">
+  <link rel="stylesheet" href="dashboard.css?v=116">
 </head>
 <body>
   <!-- Ambient Atmospheric Light Glows -->
@@ -3680,11 +3680,14 @@
               </div>
             </div>
 
-            <!-- Kolom Kanan: Daftar Pengajuan & Rekap -->
+            <!-- Kolom Kanan: Kalender (Default), Daftar Pengajuan & Rekap -->
             <div class="cuti-panel-card">
               <div class="cuti-tabs-header">
                 <div class="cuti-tabs-nav">
-                  <button type="button" id="tabBtnCutiList" class="cuti-tab-btn active">
+                  <button type="button" id="tabBtnCutiCalendar" class="cuti-tab-btn active">
+                    <span>📅 Kalender Cuti</span>
+                  </button>
+                  <button type="button" id="tabBtnCutiList" class="cuti-tab-btn">
                     <span>📋 Daftar Pengajuan</span>
                     <span id="cutiTabPendingBadge" class="cuti-pending-pill" style="display:none;">0 Belum ACC</span>
                   </button>
@@ -3694,8 +3697,66 @@
                 </div>
               </div>
 
+              <!-- Panel 0 (Default): Kalender Cuti, Hari Libur, Libur Nasional & Cuti Bersama Pemerintah -->
+              <div id="cutiPanelCalendar" class="cuti-tab-panel">
+                <div class="cuti-cal-toolbar">
+                  <div class="cuti-cal-nav">
+                    <button type="button" id="btnCutiCalPrev" class="cuti-cal-nav-btn" title="Bulan Sebelumnya">◀</button>
+                    <select id="cutiCalMonthSelect" class="cuti-select cuti-cal-select" aria-label="Pilih Bulan Kalender">
+                      <option value="1">Januari</option>
+                      <option value="2">Februari</option>
+                      <option value="3">Maret</option>
+                      <option value="4">April</option>
+                      <option value="5">Mei</option>
+                      <option value="6">Juni</option>
+                      <option value="7">Juli</option>
+                      <option value="8">Agustus</option>
+                      <option value="9">September</option>
+                      <option value="10">Oktober</option>
+                      <option value="11">November</option>
+                      <option value="12">Desember</option>
+                    </select>
+                    <select id="cutiCalYearSelect" class="cuti-select cuti-cal-select" aria-label="Pilih Tahun Kalender">
+                      <option value="2025">2025</option>
+                      <option value="2026">2026</option>
+                      <option value="2027">2027</option>
+                      <option value="2028">2028</option>
+                    </select>
+                    <button type="button" id="btnCutiCalNext" class="cuti-cal-nav-btn" title="Bulan Berikutnya">▶</button>
+                  </div>
+                  <button type="button" id="btnCutiCalToday" class="cuti-btn-secondary" style="padding:6px 11px;font-size:11.5px;">📌 Bulan Ini</button>
+                </div>
+
+                <div class="cuti-cal-legend">
+                  <span class="cuti-legend-chip national">🔴 Libur Nasional</span>
+                  <span class="cuti-legend-chip cuti-gov">🟠 Cuti Bersama (Pemerintah)</span>
+                  <span class="cuti-legend-chip sunday">⚪ Hari Libur (Minggu)</span>
+                  <span class="cuti-legend-chip annual-pending">⏳ Cuti Tahunan (Belum ACC)</span>
+                  <span class="cuti-legend-chip annual-approved">✓ Cuti Disetujui (ACC)</span>
+                  <span class="cuti-legend-chip sick">🩺 Cuti Sakit</span>
+                </div>
+
+                <div class="cuti-cal-gov-note">
+                  ℹ️ <strong>Catatan:</strong> <strong>Cuti Bersama</strong> ditetapkan khusus oleh Pemerintah (SKB 3 Menteri) sehingga dibedakan warnanya dari Libur Nasional dan tidak memotong kuota slot pengajuan Cuti Tahunan Puskesmas (maks. 2 pegawai/hari kerja). Klik tanggal kerja untuk mengisi form.
+                </div>
+
+                <div class="cuti-cal-weekdays">
+                  <div>Sen</div>
+                  <div>Sel</div>
+                  <div>Rab</div>
+                  <div>Kam</div>
+                  <div>Jum</div>
+                  <div>Sab</div>
+                  <div class="is-sunday-hd">Min</div>
+                </div>
+                <div id="cutiCalendarGrid" class="cuti-cal-grid"></div>
+
+                <div id="cutiCalendarDayDetail" class="cuti-cal-day-detail" style="display:none;"></div>
+                <div id="cutiCalendarMonthHolidays" class="cuti-cal-holidays-panel"></div>
+              </div>
+
               <!-- Panel 1: Daftar Pengajuan -->
-              <div id="cutiPanelList" class="cuti-tab-panel">
+              <div id="cutiPanelList" class="cuti-tab-panel" style="display:none;">
                 <div class="cuti-filter-bar">
                   <div class="cuti-filter-pills" id="cutiStatusFilters">
                     <button type="button" class="cuti-filter-pill active" data-filter="all">Semua</button>
@@ -5562,6 +5623,6 @@
   </div>
 
   <script src="sppd_assets.js"></script>
-  <script src="dashboard.js?v=129"></script>
+  <script src="dashboard.js?v=130"></script>
 </body>
 </html>

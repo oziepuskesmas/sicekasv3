@@ -2532,8 +2532,9 @@ document.addEventListener('DOMContentLoaded', () => {
       if (topbarCategory) topbarCategory.textContent = 'KEPEGAWAIAN & PERIZINAN';
       if (topbarTitle) topbarTitle.textContent = 'Pengajuan Cuti';
       if (topbarSubtitle) topbarSubtitle.textContent = 'Cuti Tahunan (12 Hari • ASN sisa > 6 +6 • Non-ASN Reset • Maks. 2 pegawai/hari) & Cuti Sakit';
-      if (window.CutiController && typeof window.CutiController.loadAndRender === 'function') {
-        window.CutiController.loadAndRender();
+      if (window.CutiController) {
+        if (typeof window.CutiController.switchTab === 'function') window.CutiController.switchTab('calendar');
+        if (typeof window.CutiController.loadAndRender === 'function') window.CutiController.loadAndRender();
       }
     } else if (targetView === 'kelola-akun') {
       let u = window.CURRENT_USER;
@@ -18028,11 +18029,14 @@ document.addEventListener('DOMContentLoaded', () => {
     requests: [],
     balances: [],
     dailySlots: {},
-    activeTab: 'list',
+    activeTab: 'calendar',
     statusFilter: 'all',
     searchFilter: '',
     rekapSearchFilter: '',
     selectedYear: new Date().getFullYear(),
+    calendarYear: new Date().getFullYear(),
+    calendarMonth: new Date().getMonth() + 1,
+    selectedCalendarDate: '',
     isBound: false,
 
     getLocalRequestsKey() { return 'SICEKAS_CUTI_LOCAL_REQUESTS'; },
@@ -18238,6 +18242,9 @@ document.addEventListener('DOMContentLoaded', () => {
           this.selectedYear = parseInt(yrSel.value || '2026', 10);
         }
       }
+      this.calendarYear = this.selectedYear;
+      this.calendarMonth = new Date().getMonth() + 1;
+      this.switchTab('calendar');
       this.populatePegawaiDropdown();
       const today = new Date().toISOString().slice(0, 10);
       const tStart = document.getElementById('cutiInputTglMulai');
@@ -18255,6 +18262,8 @@ document.addEventListener('DOMContentLoaded', () => {
       if (yrSel) {
         yrSel.addEventListener('change', (e) => {
           this.selectedYear = parseInt(e.target.value, 10) || new Date().getFullYear();
+          this.calendarYear = this.selectedYear;
+          this.selectedCalendarDate = '';
           const tStart = document.getElementById('cutiInputTglMulai');
           const tEnd = document.getElementById('cutiInputTglSelesai');
           if (tStart && tStart.value) tStart.value = `${this.selectedYear}-${tStart.value.slice(5)}`;
@@ -18301,10 +18310,40 @@ document.addEventListener('DOMContentLoaded', () => {
         btnSubmit.addEventListener('click', () => this.submitPengajuan());
       }
 
+      const tabCalendar = document.getElementById('tabBtnCutiCalendar');
       const tabList = document.getElementById('tabBtnCutiList');
       const tabRekap = document.getElementById('tabBtnCutiRekap');
+      if (tabCalendar) tabCalendar.addEventListener('click', () => this.switchTab('calendar'));
       if (tabList) tabList.addEventListener('click', () => this.switchTab('list'));
       if (tabRekap) tabRekap.addEventListener('click', () => this.switchTab('rekap'));
+
+      const calPrev = document.getElementById('btnCutiCalPrev');
+      const calNext = document.getElementById('btnCutiCalNext');
+      const calToday = document.getElementById('btnCutiCalToday');
+      const calMonthSel = document.getElementById('cutiCalMonthSelect');
+      const calYearSel = document.getElementById('cutiCalYearSelect');
+      if (calPrev) calPrev.addEventListener('click', () => this.shiftCalendarMonth(-1));
+      if (calNext) calNext.addEventListener('click', () => this.shiftCalendarMonth(1));
+      if (calToday) {
+        calToday.addEventListener('click', () => {
+          const now = new Date();
+          this.calendarMonth = now.getMonth() + 1;
+          this.setCalendarYear(now.getFullYear());
+        });
+      }
+      if (calMonthSel) {
+        calMonthSel.addEventListener('change', (e) => {
+          this.calendarMonth = parseInt(e.target.value, 10) || 1;
+          this.selectedCalendarDate = '';
+          this.renderCalendar();
+        });
+      }
+      if (calYearSel) {
+        calYearSel.addEventListener('change', (e) => {
+          const yr = parseInt(e.target.value, 10) || this.selectedYear;
+          this.setCalendarYear(yr);
+        });
+      }
 
       const filtersWrap = document.getElementById('cutiStatusFilters');
       if (filtersWrap) {
@@ -18336,15 +18375,49 @@ document.addEventListener('DOMContentLoaded', () => {
     },
 
     switchTab(tab) {
-      this.activeTab = tab;
+      const targetTab = (tab === 'list' || tab === 'rekap' || tab === 'calendar') ? tab : 'calendar';
+      this.activeTab = targetTab;
+      const tCal = document.getElementById('tabBtnCutiCalendar');
       const tList = document.getElementById('tabBtnCutiList');
       const tRekap = document.getElementById('tabBtnCutiRekap');
+      const pCal = document.getElementById('cutiPanelCalendar');
       const pList = document.getElementById('cutiPanelList');
       const pRekap = document.getElementById('cutiPanelRekap');
-      if (tList) tList.classList.toggle('active', tab === 'list');
-      if (tRekap) tRekap.classList.toggle('active', tab === 'rekap');
-      if (pList) pList.style.display = tab === 'list' ? 'block' : 'none';
-      if (pRekap) pRekap.style.display = tab === 'rekap' ? 'block' : 'none';
+      if (tCal) tCal.classList.toggle('active', targetTab === 'calendar');
+      if (tList) tList.classList.toggle('active', targetTab === 'list');
+      if (tRekap) tRekap.classList.toggle('active', targetTab === 'rekap');
+      if (pCal) pCal.style.display = targetTab === 'calendar' ? 'block' : 'none';
+      if (pList) pList.style.display = targetTab === 'list' ? 'block' : 'none';
+      if (pRekap) pRekap.style.display = targetTab === 'rekap' ? 'block' : 'none';
+      if (targetTab === 'calendar') this.renderCalendar();
+    },
+
+    setCalendarYear(yr) {
+      const parsed = parseInt(yr, 10) || new Date().getFullYear();
+      this.calendarYear = parsed;
+      this.selectedCalendarDate = '';
+      if (parsed !== this.selectedYear) {
+        this.selectedYear = parsed;
+        const yrSel = document.getElementById('cutiSelectYear');
+        if (yrSel && Array.from(yrSel.options).some(o => Number(o.value) === parsed)) {
+          yrSel.value = String(parsed);
+        }
+        this.loadAndRender();
+      } else {
+        this.renderCalendar();
+      }
+    },
+
+    shiftCalendarMonth(delta) {
+      let m = (Number(this.calendarMonth) || 1) + delta;
+      let y = Number(this.calendarYear) || this.selectedYear;
+      while (m < 1) { m += 12; y -= 1; }
+      while (m > 12) { m -= 12; y += 1; }
+      const minY = 2025, maxY = 2028;
+      if (y < minY) { y = minY; m = 1; }
+      if (y > maxY) { y = maxY; m = 12; }
+      this.calendarMonth = m;
+      this.setCalendarYear(y);
     },
 
     populatePegawaiDropdown() {
@@ -18475,8 +18548,271 @@ document.addEventListener('DOMContentLoaded', () => {
       this.renderStatCards();
       this.updateJenisRuleBanner();
       this.updateSlotAndDurationPreview(false);
+      this.renderCalendar();
       this.renderRequestList();
       this.renderRekapTable();
+    },
+
+    formatShortCalendarName(fullName) {
+      const clean = String(fullName || '').replace(/^(dr\.?|drg\.?|H\.?|Hj\.?|Ns\.?)\s+/i, '').split(',')[0].trim();
+      const words = clean.split(/\s+/).filter(Boolean);
+      if (words.length <= 2) return words.join(' ');
+      return `${words[0]} ${words[1][0]}.`;
+    },
+
+    buildCalendarDayLeavesMap() {
+      const byDate = {};
+      const ensure = (d) => {
+        if (!byDate[d]) byDate[d] = { annual: [], sick: [] };
+        return byDate[d];
+      };
+
+      // 1) All employees' active Cuti Tahunan slots (max 2/day)
+      Object.entries(this.dailySlots || {}).forEach(([d, list]) => {
+        (Array.isArray(list) ? list : []).forEach((slot) => {
+          const entry = ensure(d);
+          if (!entry.annual.some(x => x.id === slot.id || x.nama === slot.nama)) {
+            entry.annual.push({
+              id: slot.id,
+              nama: slot.nama,
+              status_acc: slot.status_acc
+            });
+          }
+        });
+      });
+
+      // 2) Cuti Sakit requests visible to current user/admin
+      (Array.isArray(this.requests) ? this.requests : []).forEach((r) => {
+        if (r.jenis_cuti !== 'Cuti Sakit') return;
+        if (r.status_acc === 'Ditolak' || r.status_acc === 'Dibatalkan') return;
+        this.expandWorkingDates(r.tanggal_mulai, r.tanggal_selesai).forEach((d) => {
+          const entry = ensure(d);
+          if (!entry.sick.some(x => x.id === r.id)) {
+            entry.sick.push({
+              id: r.id,
+              nama: r.petugas_nama,
+              status_acc: r.status_acc
+            });
+          }
+        });
+      });
+
+      return byDate;
+    },
+
+    renderCalendar() {
+      const grid = document.getElementById('cutiCalendarGrid');
+      const monthSel = document.getElementById('cutiCalMonthSelect');
+      const yearSel = document.getElementById('cutiCalYearSelect');
+      const holidayPanel = document.getElementById('cutiCalendarMonthHolidays');
+      if (!grid) return;
+
+      const year = Number(this.calendarYear) || Number(this.selectedYear) || new Date().getFullYear();
+      const month = Number(this.calendarMonth) || (new Date().getMonth() + 1);
+      if (monthSel) monthSel.value = String(month);
+      if (yearSel && Array.from(yearSel.options).some(o => Number(o.value) === year)) {
+        yearSel.value = String(year);
+      }
+
+      const monthIdx = month - 1;
+      const totalDays = new Date(year, month, 0).getDate();
+      const firstDow = new Date(year, monthIdx, 1).getDay(); // 0=Min .. 6=Sab
+      const startOffset = (firstDow === 0 ? 6 : firstDow - 1); // Sen=0 .. Min=6
+
+      const now = new Date();
+      const todayKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+      const leavesByDate = this.buildCalendarDayLeavesMap();
+
+      let html = '';
+      for (let i = 0; i < startOffset; i++) {
+        html += `<div class="cuti-cal-cell empty"></div>`;
+      }
+
+      const monthHolidays = [];
+      for (let day = 1; day <= totalDays; day++) {
+        const dateKey = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+        const dow = new Date(year, monthIdx, day).getDay();
+        const isSunday = (dow === 0);
+        const holidayInfo = INDONESIAN_HOLIDAYS[dateKey] || null;
+        const isNational = Boolean(holidayInfo && holidayInfo.type === 'national');
+        const isCutiBersama = Boolean(holidayInfo && holidayInfo.type === 'cuti');
+        const isToday = (dateKey === todayKey);
+        const isSelected = (this.selectedCalendarDate === dateKey);
+
+        if (holidayInfo) {
+          monthHolidays.push({
+            dateKey,
+            day,
+            dayName: DAY_NAMES[dow],
+            name: holidayInfo.name,
+            type: holidayInfo.type
+          });
+        }
+
+        const dayLeaves = leavesByDate[dateKey] || { annual: [], sick: [] };
+        const annualCount = dayLeaves.annual.length;
+
+        const cls = ['cuti-cal-cell'];
+        if (isSunday) cls.push('is-sunday');
+        if (isNational) cls.push('is-holiday-national');
+        if (isCutiBersama) cls.push('is-cuti-bersama');
+        if (isToday) cls.push('is-today');
+        if (isSelected) cls.push('is-selected');
+
+        let rightTopTag = '';
+        if (isToday) {
+          rightTopTag = `<span class="cuti-cal-today-tag">HARI INI</span>`;
+        } else if (annualCount > 0) {
+          const slotCls = annualCount >= 2 ? 'full' : 'half';
+          rightTopTag = `<span class="cuti-cal-slot-tag ${slotCls}">${annualCount}/2</span>`;
+        }
+
+        let pillsHtml = '';
+        if (isNational) {
+          pillsHtml += `<div class="cuti-cal-pill holiday-national" title="Libur Nasional: ${escapeHtmlHelper(holidayInfo.name)}">🔴 ${escapeHtmlHelper(holidayInfo.name)}</div>`;
+        } else if (isCutiBersama) {
+          pillsHtml += `<div class="cuti-cal-pill holiday-cuti" title="Cuti Bersama Pemerintah: ${escapeHtmlHelper(holidayInfo.name)}">🟠 Cuti Bersama: ${escapeHtmlHelper(holidayInfo.name)}</div>`;
+        } else if (isSunday) {
+          pillsHtml += `<div class="cuti-cal-pill holiday-sunday">⚪ Libur Minggu</div>`;
+        }
+
+        dayLeaves.annual.forEach((slot) => {
+          const approved = slot.status_acc === 'Disetujui Kepala Puskesmas';
+          const icon = approved ? '✓' : '⏳';
+          const clsName = approved ? 'req-approved' : 'req-pending';
+          pillsHtml += `<div class="cuti-cal-pill ${clsName}" title="${escapeHtmlHelper(slot.nama)} (${escapeHtmlHelper(slot.status_acc)})">${icon} ${escapeHtmlHelper(this.formatShortCalendarName(slot.nama))}</div>`;
+        });
+
+        dayLeaves.sick.forEach((sk) => {
+          pillsHtml += `<div class="cuti-cal-pill req-sick" title="Cuti Sakit: ${escapeHtmlHelper(sk.nama)}">🩺 ${escapeHtmlHelper(this.formatShortCalendarName(sk.nama))}</div>`;
+        });
+
+        html += `
+          <div class="${cls.join(' ')}" data-cuti-date="${dateKey}">
+            <div class="cuti-cal-cell-top">
+              <span class="cuti-cal-day-num">${day}</span>
+              ${rightTopTag}
+            </div>
+            ${pillsHtml}
+          </div>
+        `;
+      }
+
+      grid.innerHTML = html;
+      grid.querySelectorAll('.cuti-cal-cell[data-cuti-date]').forEach((cell) => {
+        cell.addEventListener('click', () => {
+          const dk = cell.getAttribute('data-cuti-date');
+          this.handleCalendarDateClick(dk, leavesByDate);
+        });
+      });
+
+      if (holidayPanel) {
+        const monthLabel = MONTH_NAMES[monthIdx] || '';
+        const listHtml = monthHolidays.length > 0
+          ? monthHolidays.map((h) => {
+              const isGov = h.type === 'cuti';
+              const badgeText = isGov ? '🟠 Cuti Bersama (Pemerintah)' : '🔴 Libur Nasional';
+              return `
+                <div class="cuti-cal-holiday-row ${isGov ? 'cuti-gov' : 'national'}">
+                  <div><strong>${h.day} ${escapeHtmlHelper(monthLabel)} ${year}</strong> (${escapeHtmlHelper(h.dayName)}) — ${escapeHtmlHelper(h.name)}</div>
+                  <span style="font-size:10.5px;font-weight:700;">${badgeText}</span>
+                </div>
+              `;
+            }).join('')
+          : `<div style="font-size:11.5px;color:#94a3b8;margin-top:6px;">Tidak ada Hari Libur Nasional maupun Cuti Bersama Pemerintah pada bulan ${escapeHtmlHelper(monthLabel)} ${year} (hari Minggu tetap ditandai libur mingguan).</div>`;
+
+        holidayPanel.innerHTML = `
+          <div style="font-size:12px;font-weight:700;color:#e2e8f0;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;">
+            <span>📆 Daftar Hari Libur Nasional &amp; Cuti Bersama Pemerintah — ${escapeHtmlHelper(monthLabel)} ${year}</span>
+            <span style="font-size:11px;color:#94a3b8;">Total: ${monthHolidays.length} tanggal resmi</span>
+          </div>
+          <div class="cuti-cal-holiday-list">${listHtml}</div>
+        `;
+      }
+
+      this.renderCalendarDayDetail(leavesByDate);
+    },
+
+    handleCalendarDateClick(dateKey, leavesByDate) {
+      if (!dateKey) return;
+      this.selectedCalendarDate = dateKey;
+      const grid = document.getElementById('cutiCalendarGrid');
+      if (grid) {
+        grid.querySelectorAll('.cuti-cal-cell.is-selected').forEach(el => el.classList.remove('is-selected'));
+        const activeCell = grid.querySelector(`.cuti-cal-cell[data-cuti-date="${dateKey}"]`);
+        if (activeCell) activeCell.classList.add('is-selected');
+      }
+
+      const [yrStr, moStr, dStr] = dateKey.split('-');
+      const dObj = new Date(Number(yrStr), Number(moStr) - 1, Number(dStr));
+      const isSunday = dObj.getDay() === 0;
+      const holidayInfo = INDONESIAN_HOLIDAYS[dateKey] || null;
+      if (!isSunday && !holidayInfo) {
+        const tStart = document.getElementById('cutiInputTglMulai');
+        const tEnd = document.getElementById('cutiInputTglSelesai');
+        if (tStart) tStart.value = dateKey;
+        if (tEnd) tEnd.value = dateKey;
+        this.updateSlotAndDurationPreview(true);
+      }
+
+      this.renderCalendarDayDetail(leavesByDate);
+    },
+
+    renderCalendarDayDetail(leavesByDate) {
+      const detailBox = document.getElementById('cutiCalendarDayDetail');
+      if (!detailBox) return;
+      const dateKey = this.selectedCalendarDate;
+      if (!dateKey) {
+        detailBox.style.display = 'none';
+        detailBox.innerHTML = '';
+        return;
+      }
+
+      const [yrStr, moStr, dStr] = dateKey.split('-');
+      const yr = Number(yrStr), mo = Number(moStr), day = Number(dStr);
+      const dObj = new Date(yr, mo - 1, day);
+      const dowName = DAY_NAMES[dObj.getDay()] || '';
+      const monthName = MONTH_NAMES[mo - 1] || '';
+      const holidayInfo = INDONESIAN_HOLIDAYS[dateKey] || null;
+      const isSunday = dObj.getDay() === 0;
+      const dayLeaves = (leavesByDate && leavesByDate[dateKey]) || { annual: [], sick: [] };
+
+      let statusLine = '';
+      if (holidayInfo) {
+        statusLine = holidayInfo.type === 'cuti'
+          ? `<div style="margin-top:6px;padding:6px 9px;border-radius:7px;background:rgba(249,115,22,0.16);color:#fdba74;font-size:11.5px;">🟠 <strong>Cuti Bersama (Ketentuan Pemerintah):</strong> ${escapeHtmlHelper(holidayInfo.name)} — Bukan cuti tahunan pribadi.</div>`
+          : `<div style="margin-top:6px;padding:6px 9px;border-radius:7px;background:rgba(239,68,68,0.16);color:#fca5a5;font-size:11.5px;">🔴 <strong>Hari Libur Nasional:</strong> ${escapeHtmlHelper(holidayInfo.name)}.</div>`;
+      } else if (isSunday) {
+        statusLine = `<div style="margin-top:6px;padding:6px 9px;border-radius:7px;background:rgba(148,163,184,0.14);color:#cbd5e1;font-size:11.5px;">⚪ <strong>Hari Libur Mingguan (Minggu)</strong> — Tidak dihitung hari kerja cuti.</div>`;
+      } else {
+        const count = dayLeaves.annual.length;
+        statusLine = `<div style="margin-top:6px;font-size:11.5px;color:#38bdf8;">📅 Hari Kerja • Slot Cuti Tahunan terisi: <strong>${count}/2 pegawai</strong> — tanggal sudah diset ke form pengajuan.</div>`;
+      }
+
+      const annualList = dayLeaves.annual.map(s => `<li>${s.status_acc === 'Disetujui Kepala Puskesmas' ? '✓' : '⏳'} <strong>${escapeHtmlHelper(s.nama)}</strong> — ${escapeHtmlHelper(s.status_acc)}</li>`).join('');
+      const sickList = dayLeaves.sick.map(s => `<li>🩺 <strong>${escapeHtmlHelper(s.nama)}</strong> — Cuti Sakit</li>`).join('');
+      const itemsHtml = (annualList || sickList)
+        ? `<ul style="margin:8px 0 0 18px;padding:0;font-size:11.5px;line-height:1.6;">${annualList}${sickList}</ul>`
+        : `<div style="margin-top:6px;font-size:11.5px;color:#94a3b8;">Belum ada pegawai yang cuti pada tanggal ini.</div>`;
+
+      detailBox.style.display = 'block';
+      detailBox.innerHTML = `
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+          <strong style="font-size:12.5px;">Detail Tanggal: ${escapeHtmlHelper(dowName)}, ${day} ${escapeHtmlHelper(monthName)} ${yr}</strong>
+          <button type="button" id="btnCloseCutiCalDetail" class="cuti-act-btn" style="padding:3px 9px;font-size:11px;">Tutup</button>
+        </div>
+        ${statusLine}
+        ${itemsHtml}
+      `;
+      const closeBtn = document.getElementById('btnCloseCutiCalDetail');
+      if (closeBtn) {
+        closeBtn.addEventListener('click', () => {
+          this.selectedCalendarDate = '';
+          this.renderCalendarDayDetail(leavesByDate);
+          const g = document.getElementById('cutiCalendarGrid');
+          if (g) g.querySelectorAll('.cuti-cal-cell.is-selected').forEach(el => el.classList.remove('is-selected'));
+        });
+      }
     },
 
     renderStatCards() {
