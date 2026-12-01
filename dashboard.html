@@ -74,7 +74,7 @@
       }
     })();
   </script>
-  <link rel="stylesheet" href="dashboard.css?v=111">
+  <link rel="stylesheet" href="dashboard.css?v=112">
 </head>
 <body>
   <!-- Ambient Atmospheric Light Glows -->
@@ -1520,6 +1520,23 @@
                   <button type="button" id="btnResetSppdCustomizer" class="sppd-btn-reset-custom" title="Kembalikan format ke pengaturan standar">
                     <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path><path d="M3 3v5h5"></path></svg>
                     <span>Reset</span>
+                  </button>
+                </div>
+
+                <!-- Baris Simpan & Load Preset Kustomisasi Tampilan Cetak -->
+                <div class="sppd-customizer-preset-bar" id="sppdCustomizerPresetBar">
+                  <span class="custom-group-label" style="white-space: nowrap;">💾 Save-an Tampilan Cetak:</span>
+                  <select id="selectSppdCustomPreset" class="sppd-custom-select" style="min-width: 210px; max-width: 320px;" title="Pilih save-an kustomisasi tampilan cetak yang ingin dipakai">
+                    <option value="">-- Pilih Save-an Kustomisasi (0) --</option>
+                  </select>
+                  <button type="button" id="btnLoadSppdCustomPreset" class="sppd-preset-btn load" title="Muat dan pakai save-an kustomisasi yang dipilih">
+                    <span>📂 Load / Pakai</span>
+                  </button>
+                  <button type="button" id="btnSaveSppdCustomPreset" class="sppd-preset-btn save" title="Simpan pengaturan kustomisasi tampilan cetak (garis, barcode, kop, font, warna & editan teks) saat ini">
+                    <span>💾 Save Kustomisasi</span>
+                  </button>
+                  <button type="button" id="btnDeleteSppdCustomPreset" class="sppd-preset-btn del" title="Hapus save-an kustomisasi yang dipilih">
+                    <span>🗑️</span>
                   </button>
                 </div>
               </div>
@@ -5331,6 +5348,6 @@
   </div>
 
   <script src="sppd_assets.js"></script>
-  <script src="dashboard.js?v=122"></script>
+  <script src="dashboard.js?v=124"></script>
 </body>
 </html>

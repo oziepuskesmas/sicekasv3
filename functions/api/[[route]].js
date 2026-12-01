@@ -2302,6 +2302,143 @@ async function handleApiRequest(request, env, ctx) {
     }
 
     // ------------------------------------------------------------------------
+    // 7b-2. SPPD PRINT CUSTOMIZER PRESETS (/api/sppd/customizer-presets*)
+    // ------------------------------------------------------------------------
+    const ensureCustomizerPresetsTable = async () => {
+      await db.prepare(`
+        CREATE TABLE IF NOT EXISTS sppd_customizer_presets (
+          id TEXT PRIMARY KEY,
+          username TEXT NOT NULL,
+          nama_preset TEXT NOT NULL,
+          settings_json TEXT NOT NULL,
+          leaf_patches_json TEXT DEFAULT '[]',
+          created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+          updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        )
+      `).run();
+    };
+
+    if (pathname === '/api/sppd/customizer-presets' && method === 'GET') {
+      const username = url.searchParams.get('username') || '';
+      const queryActor = getActorFromQuery(url.searchParams);
+      let actorUser = null;
+      let actorIsAdmin = false;
+      if (queryActor) {
+        actorUser = await resolveSicekasActor(queryActor);
+        if (!actorUser) {
+          return jsonResponse({ success: false, error: 'Akses Ditolak: Akun petugas tidak terverifikasi.' }, 403);
+        }
+        actorIsAdmin = isSicekasAdminUser(actorUser);
+        const reqU = username.trim().toLowerCase();
+        if (!actorIsAdmin && reqU && reqU !== 'all' && reqU !== String(actorUser.username || '').trim().toLowerCase()) {
+          return jsonResponse({ success: false, error: 'Akses Ditolak: Selain Admin tidak dapat mengakses preset petugas lain!' }, 403);
+        }
+      }
+
+      try {
+        await ensureCustomizerPresetsTable();
+        let query = 'SELECT * FROM sppd_customizer_presets WHERE 1=1';
+        const params = [];
+        if (actorUser && !actorIsAdmin) {
+          query += ' AND LOWER(TRIM(username)) = LOWER(?)';
+          params.push(String(actorUser.username || '').trim());
+        } else if (username.trim() && username.trim().toLowerCase() !== 'all') {
+          query += ' AND LOWER(TRIM(username)) = LOWER(?)';
+          params.push(username.trim());
+        }
+        query += ' ORDER BY updated_at DESC, created_at DESC';
+        const stmt = params.length > 0 ? db.prepare(query).bind(...params) : db.prepare(query);
+        const { results } = await stmt.all();
+
+        const safeParse = (v, fb) => {
+          if (!v) return fb;
+          if (typeof v !== 'string') return v;
+          try { return JSON.parse(v); } catch (e) { return fb; }
+        };
+        const data = (results || []).map(r => ({
+          id: r.id,
+          username: r.username,
+          nama_preset: r.nama_preset,
+          settings: safeParse(r.settings_json, {}),
+          leaf_patches: safeParse(r.leaf_patches_json, []),
+          created_at: r.created_at,
+          updated_at: r.updated_at
+        }));
+        return jsonResponse({ success: true, total: data.length, data });
+      } catch (err) {
+        return jsonResponse({ success: false, error: err.message }, 500);
+      }
+    }
+
+    if (pathname === '/api/sppd/customizer-presets/save' && method === 'POST') {
+      const item = await request.json();
+      const id = item.id || `cpreset-${Date.now()}-${Math.random().toString(36).substr(2, 6)}`;
+      try {
+        await ensureCustomizerPresetsTable();
+        const existing = await db.prepare('SELECT id, username FROM sppd_customizer_presets WHERE id = ?').bind(id).first();
+        const targets = [{ username: item.username || '' }];
+        if (existing) targets.push({ username: existing.username || '' });
+        const authRes = await authorizeSppdActor(item.actor, targets);
+        if (!authRes.allowed) {
+          return jsonResponse({ success: false, error: authRes.error }, 403);
+        }
+
+        const ownerUser = (authRes.user && !authRes.isAdmin)
+          ? authRes.user.username
+          : (item.username || (authRes.user && authRes.user.username) || 'ozie');
+
+        const settingsJson = typeof item.settings === 'string' ? item.settings : JSON.stringify(item.settings || {});
+        const patchesJson = typeof item.leaf_patches === 'string' ? item.leaf_patches : JSON.stringify(item.leaf_patches || []);
+
+        await db.prepare(`
+          INSERT INTO sppd_customizer_presets (id, username, nama_preset, settings_json, leaf_patches_json, updated_at)
+          VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+          ON CONFLICT(id) DO UPDATE SET
+            nama_preset = excluded.nama_preset,
+            settings_json = excluded.settings_json,
+            leaf_patches_json = excluded.leaf_patches_json,
+            updated_at = CURRENT_TIMESTAMP
+        `).bind(id, ownerUser, item.nama_preset || 'Preset Kustomisasi', settingsJson, patchesJson).run();
+
+        return jsonResponse({
+          success: true,
+          id,
+          item: {
+            id,
+            username: ownerUser,
+            nama_preset: item.nama_preset || 'Preset Kustomisasi',
+            settings: typeof item.settings === 'string' ? JSON.parse(item.settings) : (item.settings || {}),
+            leaf_patches: typeof item.leaf_patches === 'string' ? JSON.parse(item.leaf_patches) : (item.leaf_patches || [])
+          }
+        });
+      } catch (err) {
+        return jsonResponse({ success: false, error: err.message }, 500);
+      }
+    }
+
+    if (pathname === '/api/sppd/customizer-presets/delete' && (method === 'DELETE' || method === 'POST')) {
+      const body = await request.json();
+      const { id, actor } = body;
+      if (!id) {
+        return jsonResponse({ success: false, error: 'ID preset wajib disertakan!' }, 400);
+      }
+      try {
+        await ensureCustomizerPresetsTable();
+        const existing = await db.prepare('SELECT id, username FROM sppd_customizer_presets WHERE id = ?').bind(id).first();
+        if (existing) {
+          const authRes = await authorizeSppdActor(actor, [{ username: existing.username || '' }]);
+          if (!authRes.allowed) {
+            return jsonResponse({ success: false, error: authRes.error }, 403);
+          }
+        }
+        await db.prepare('DELETE FROM sppd_customizer_presets WHERE id = ?').bind(id).run();
+        return jsonResponse({ success: true, id });
+      } catch (err) {
+        return jsonResponse({ success: false, error: err.message }, 500);
+      }
+    }
+
+    // ------------------------------------------------------------------------
     // 7c. CLOUDFLARE R2 OBJECT STORAGE (FOTO KEGIATAN & MEDIA)
     // ------------------------------------------------------------------------
     if (pathname === '/api/foto/upload' && method === 'POST') {

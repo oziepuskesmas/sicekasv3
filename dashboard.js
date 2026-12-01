@@ -1050,6 +1050,11 @@ document.addEventListener('DOMContentLoaded', () => {
     return `SICEKAS_SPPD_ACTIVE_DRAFT_${s}`;
   };
 
+  const getSppdCustomPresetCacheKey = (scope) => {
+    const s = String(scope || 'anon').trim().toLowerCase().replace(/[^a-z0-9_-]/g, '_') || 'anon';
+    return `SICEKAS_SPPD_CUSTOM_PRESETS_${s}`;
+  };
+
   // Clear legacy un-scoped local caches so templates/drafts never bleed across accounts
   try {
     localStorage.removeItem('SICEKAS_SPPD_TEMPLATES_CACHE');
@@ -1832,6 +1837,137 @@ document.addEventListener('DOMContentLoaded', () => {
       } catch (e) {}
     },
 
+    // 5d. SPPD Print Customizer Presets (Per-Akun + Cloud D1 + Local Storage)
+    async fetchSppdCustomPresets(username) {
+      const actor = getSppdActorContext();
+      const isAdmin = isSppdAdminUser(actor);
+      const targetScope = isAdmin ? (username && String(username).trim() ? String(username).trim() : 'all') : actor.username;
+      const cacheKey = getSppdCustomPresetCacheKey(targetScope);
+
+      let localBackup = [];
+      try {
+        localBackup = JSON.parse(localStorage.getItem(cacheKey)) || [];
+        if (!Array.isArray(localBackup)) localBackup = [];
+      } catch (e) { localBackup = []; }
+      if (!isAdmin) {
+        localBackup = localBackup.filter(p => doesSppdRecordBelongToUser(p, actor));
+      }
+
+      try {
+        const params = new URLSearchParams({
+          username: targetScope,
+          actor_username: actor.username,
+          actor_nip: actor.nip,
+          actor_nama: actor.nama,
+          _t: String(Date.now())
+        });
+        const res = await fetch(`/api/sppd/customizer-presets?${params.toString()}`, { cache: 'no-store' });
+        if (res.status === 403) return [];
+        if (res.ok) {
+          const json = await res.json();
+          if (json.success && Array.isArray(json.data)) {
+            const d1Items = isAdmin ? json.data : json.data.filter(p => doesSppdRecordBelongToUser(p, actor));
+            const map = new Map();
+            d1Items.forEach(p => { if (p && p.id) map.set(p.id, p); });
+            localBackup.forEach(p => {
+              if (p && p.id && p._pendingSync && !map.has(p.id)) {
+                if (isAdmin || doesSppdRecordBelongToUser(p, actor)) map.set(p.id, p);
+              }
+            });
+            const merged = Array.from(map.values());
+            try { localStorage.setItem(cacheKey, JSON.stringify(merged)); } catch (e) {}
+            return merged;
+          }
+        }
+      } catch (e) {
+        console.warn('Fallback fetch SPPD custom presets:', e);
+      }
+      return localBackup;
+    },
+
+    async saveSppdCustomPreset(preset) {
+      const actor = getSppdActorContext();
+      const isAdmin = isSppdAdminUser(actor);
+      const ownerUsername = isAdmin ? (preset.username || actor.username) : actor.username;
+      const cleanPreset = { ...preset, username: ownerUsername };
+      delete cleanPreset._pendingSync;
+
+      const updateCache = (entry) => {
+        const keys = new Set([getSppdCustomPresetCacheKey(ownerUsername)]);
+        if (isAdmin) keys.add(getSppdCustomPresetCacheKey('all'));
+        keys.forEach((k) => {
+          try {
+            let list = JSON.parse(localStorage.getItem(k)) || [];
+            if (!Array.isArray(list)) list = [];
+            const idx = list.findIndex(i => i && i.id === entry.id);
+            if (idx >= 0) list[idx] = entry;
+            else list.unshift(entry);
+            localStorage.setItem(k, JSON.stringify(list));
+          } catch (e) {}
+        });
+      };
+
+      try {
+        const res = await fetch('/api/sppd/customizer-presets/save', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ...cleanPreset, actor })
+        });
+        if (res.status === 404 || res.status === 405 || res.status === 501 || res.status >= 502) {
+          updateCache({ ...cleanPreset, _pendingSync: true });
+          return { success: true, id: cleanPreset.id, item: cleanPreset, isLocalFallback: true };
+        }
+        const json = await res.json().catch(() => ({}));
+        if (res.ok && json.success) {
+          const savedItem = json.item ? { ...cleanPreset, ...json.item } : cleanPreset;
+          updateCache(savedItem);
+          return { ...json, item: savedItem };
+        }
+        return { success: false, error: json.error || `Gagal menyimpan preset (${res.status})` };
+      } catch (e) {
+        updateCache({ ...cleanPreset, _pendingSync: true });
+        return { success: true, id: cleanPreset.id, item: cleanPreset, isLocalFallback: true, error: e.message };
+      }
+    },
+
+    async deleteSppdCustomPreset(id) {
+      const actor = getSppdActorContext();
+      const isAdmin = isSppdAdminUser(actor);
+      const removeFromCache = () => {
+        const keys = new Set([getSppdCustomPresetCacheKey(actor.username)]);
+        if (isAdmin) keys.add(getSppdCustomPresetCacheKey('all'));
+        keys.forEach((k) => {
+          try {
+            let list = JSON.parse(localStorage.getItem(k)) || [];
+            if (!Array.isArray(list)) list = [];
+            list = list.filter(i => i && i.id !== id);
+            localStorage.setItem(k, JSON.stringify(list));
+          } catch (e) {}
+        });
+      };
+
+      try {
+        const res = await fetch('/api/sppd/customizer-presets/delete', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id, actor })
+        });
+        if (res.status === 404 || res.status === 405 || res.status === 501 || res.status >= 502) {
+          removeFromCache();
+          return { success: true, id, isLocalFallback: true };
+        }
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok || json.success === false) {
+          return { success: false, error: json.error || `Gagal menghapus preset (${res.status})` };
+        }
+        removeFromCache();
+        return json;
+      } catch (e) {
+        removeFromCache();
+        return { success: true, id, isLocalFallback: true };
+      }
+    },
+
     // 5c. Cloudflare R2 Media Upload Engine
     async uploadFotoR2(base64OrFile, originalName = 'foto_kegiatan.jpg') {
       try {
@@ -2230,6 +2366,9 @@ document.addEventListener('DOMContentLoaded', () => {
         if (typeof window.SppdTemplateController.restoreDraftFromStorage === 'function') {
           window.SppdTemplateController.restoreDraftFromStorage();
         }
+      }
+      if (window.SppdCustomPresetController && typeof window.SppdCustomPresetController.loadPresets === 'function') {
+        window.SppdCustomPresetController.loadPresets();
       }
     } else if (targetView === 'jadwal-kegiatan') {
       if (viewJadwalKegiatan) {
@@ -8405,20 +8544,288 @@ document.addEventListener('DOMContentLoaded', () => {
     } catch (e) {}
   };
 
+  const SPPD_DYNAMIC_TRIP_IDS = new Set([
+    'sppdDocNoDisplay', 'sppdValPegawaiPelaksana', 'sppdValPangkat', 'sppdValJabatan',
+    'sppdValMaksud', 'sppdValTempatBerangkat', 'sppdValTempatTujuan',
+    'sppdValLamaPerjalanan', 'sppdValTglBerangkat', 'sppdValTglKembali', 'sppdSigTanggal',
+    'sppdPengikutNama1', 'sppdPengikutNama2', 'sppdPengikutNama3', 'sppdPengikutNama4',
+    'sppdPengikutNip1', 'sppdPengikutNip2', 'sppdPengikutNip3', 'sppdPengikutNip4',
+    'sppdPengikutKet1', 'sppdPengikutKet2', 'sppdPengikutKet3', 'sppdPengikutKet4',
+    'sppdBackBerangkatDari', 'sppdBackKeAwal', 'sppdBackTglAwal',
+    'sppdBackTiba1', 'sppdBackTibaTgl1', 'sppdBackBrgkt1', 'sppdBackKe1',
+    'sppdBackBrgktTgl1', 'sppdBackTibaAkhir', 'sppdBackTibaTglAkhir'
+  ]);
+  const sppdLeafBaseline = {};
+
+  const isLeafSppdTextEl = (el) => {
+    if (!el || !el.tagName) return false;
+    const tag = el.tagName.toUpperCase();
+    if (!['TD', 'TH', 'P', 'DIV', 'SPAN'].includes(tag)) return false;
+    if (el.hasAttribute('data-sppd-rich')) return false;
+    if (el.classList.contains('sppd-barcode-img') || el.classList.contains('sppd-kop-logo') || el.classList.contains('sppd-sig-barcode-wrap') || el.classList.contains('sppd-title-divider') || el.classList.contains('sppd-kop-divider')) return false;
+    if (el.querySelector('table, tbody, tr, td, p, div, img')) return false;
+    return true;
+  };
+
+  const captureSppdLeafBaseline = () => {
+    if (Object.keys(sppdLeafBaseline).length > 0) return;
+    ['sppdSheetDepan', 'sppdSheetBelakang'].forEach((sheetId) => {
+      const sheet = document.getElementById(sheetId);
+      if (!sheet) return;
+      let idx = 0;
+      sheet.querySelectorAll('td, th, p, div, span').forEach((el) => {
+        if (!isLeafSppdTextEl(el)) return;
+        if (el.id && SPPD_DYNAMIC_TRIP_IDS.has(el.id)) return;
+        if (el.closest('#sppdValPegawaiPelaksana')) return;
+        const key = `${sheetId}:${idx++}`;
+        el.setAttribute('data-sppd-leaf-key', key);
+        sppdLeafBaseline[key] = el.innerHTML;
+      });
+    });
+  };
+
+  const collectSppdLeafPatches = () => {
+    captureSppdLeafBaseline();
+    const patches = [];
+    document.querySelectorAll('.sppd-doc-sheet-exact [data-sppd-leaf-key]').forEach((el) => {
+      const key = el.getAttribute('data-sppd-leaf-key');
+      if (!key) return;
+      if (sppdLeafBaseline[key] !== undefined && el.innerHTML !== sppdLeafBaseline[key]) {
+        patches.push({ key, html: el.innerHTML });
+      }
+    });
+    return patches;
+  };
+
+  const resetSppdLeafBaseline = () => {
+    captureSppdLeafBaseline();
+    document.querySelectorAll('.sppd-doc-sheet-exact [data-sppd-leaf-key]').forEach((el) => {
+      const key = el.getAttribute('data-sppd-leaf-key');
+      if (key && sppdLeafBaseline[key] !== undefined) {
+        el.innerHTML = sppdLeafBaseline[key];
+      }
+    });
+    // Also clean any leftover inline rich spans inside dynamic fields
+    document.querySelectorAll('.sppd-doc-sheet-exact span[data-sppd-rich]').forEach((sp) => {
+      sp.replaceWith(...sp.childNodes);
+    });
+  };
+
+  const applySppdLeafPatches = (patches = []) => {
+    resetSppdLeafBaseline();
+    if (!Array.isArray(patches) || patches.length === 0) return;
+    const patchMap = new Map();
+    patches.forEach((p) => {
+      if (p && p.key && typeof p.html === 'string') patchMap.set(p.key, p.html);
+    });
+    document.querySelectorAll('.sppd-doc-sheet-exact [data-sppd-leaf-key]').forEach((el) => {
+      const key = el.getAttribute('data-sppd-leaf-key');
+      if (key && patchMap.has(key)) {
+        el.innerHTML = patchMap.get(key);
+      }
+    });
+  };
+
+  const SppdCustomPresetController = {
+    presets: [],
+    selectedId: '',
+
+    get selectEl() { return document.getElementById('selectSppdCustomPreset'); },
+
+    async loadPresets() {
+      const actor = getSppdActorContext();
+      const isAdmin = isSppdAdminUser(actor);
+      const scope = isAdmin ? 'all' : actor.username;
+      const cacheKey = getSppdCustomPresetCacheKey(scope);
+
+      try {
+        const cached = JSON.parse(localStorage.getItem(cacheKey)) || [];
+        if (Array.isArray(cached)) {
+          this.presets = isAdmin ? cached : cached.filter(p => doesSppdRecordBelongToUser(p, actor));
+          this.renderDropdown();
+        }
+      } catch (e) {}
+
+      const list = await CloudflareDB.fetchSppdCustomPresets(scope);
+      if (Array.isArray(list)) {
+        this.presets = isAdmin ? list : list.filter(p => doesSppdRecordBelongToUser(p, actor));
+        this.renderDropdown();
+      }
+    },
+
+    renderDropdown() {
+      const sel = this.selectEl;
+      if (!sel) return;
+      const actor = getSppdActorContext();
+      const isAdmin = isSppdAdminUser(actor);
+      const prevVal = this.selectedId || sel.value || '';
+
+      let html = `<option value="">-- Pilih Save-an Kustomisasi (${this.presets.length}) --</option>`;
+      this.presets.forEach((p) => {
+        const ownerHint = (isAdmin && p.username && p.username.toLowerCase() !== actor.username.toLowerCase())
+          ? ` (@${p.username})`
+          : '';
+        const selectedAttr = (p.id === prevVal) ? 'selected' : '';
+        html += `<option value="${escapeHtmlHelper(p.id)}" ${selectedAttr}>${escapeHtmlHelper((p.nama_preset || 'Preset') + ownerHint)}</option>`;
+      });
+      sel.innerHTML = html;
+      if (prevVal && this.presets.some(p => p.id === prevVal)) {
+        sel.value = prevVal;
+      } else {
+        this.selectedId = '';
+        sel.value = '';
+      }
+    },
+
+    applyPresetById(id) {
+      const targetId = id || (this.selectEl ? this.selectEl.value : '');
+      if (!targetId) {
+        if (typeof showToast === 'function') {
+          showToast('Pilih terlebih dahulu save-an kustomisasi yang ingin dimuat.', 'info');
+        }
+        return false;
+      }
+      const preset = this.presets.find(p => p.id === targetId);
+      if (!preset) return false;
+      const actor = getSppdActorContext();
+      if (!isSppdAdminUser(actor) && !doesSppdRecordBelongToUser(preset, actor)) {
+        if (typeof showToast === 'function') {
+          showToast('Akses Ditolak: Selain Admin tidak dapat memakai save-an kustomisasi petugas lain!', 'error');
+        }
+        return false;
+      }
+
+      const s = preset.settings || {};
+      sppdCustomSettings.hideTableBorders = !!s.hideTableBorders;
+      sppdCustomSettings.hideBarcode = !!s.hideBarcode;
+      sppdCustomSettings.hideKop = !!s.hideKop;
+      sppdCustomSettings.inlineEditMode = !!s.inlineEditMode;
+      sppdCustomSettings.fontColor = s.fontColor || '#000000';
+      sppdCustomSettings.fontFamily = s.fontFamily || 'arial';
+
+      saveSppdCustomSettings();
+      applySppdLeafPatches(preset.leaf_patches || []);
+      applySppdCustomSettingsToDOM();
+
+      this.selectedId = preset.id;
+      if (this.selectEl) this.selectEl.value = preset.id;
+
+      if (typeof showToast === 'function') {
+        showToast(`✓ Kustomisasi tampilan cetak "${preset.nama_preset}" berhasil dimuat!`, 'success');
+      }
+      return true;
+    },
+
+    async saveCurrentPreset() {
+      const actor = getSppdActorContext();
+      const summaryParts = [];
+      if (sppdCustomSettings.hideBarcode) summaryParts.push('TTD Basah');
+      if (sppdCustomSettings.hideTableBorders) summaryParts.push('Tanpa Garis');
+      if (sppdCustomSettings.hideKop) summaryParts.push('Tanpa Kop');
+      if (sppdCustomSettings.fontFamily && sppdCustomSettings.fontFamily !== 'arial') {
+        summaryParts.push(sppdCustomSettings.fontFamily === 'times' ? 'Times New Roman' : 'Calibri');
+      }
+      const defaultName = summaryParts.length > 0
+        ? `Cetak ${summaryParts.join(' + ')}`
+        : `Save Kustomisasi #${this.presets.length + 1}`;
+
+      let presetName = '';
+      if (typeof Swal !== 'undefined') {
+        const { value, isConfirmed } = await Swal.fire({
+          title: 'Save Kustomisasi Tampilan Cetak',
+          html: '<div style="font-size:13px;color:#94a3b8;margin-bottom:8px;">Simpan pengaturan garis, barcode, kop, font, warna & editan teks untuk akun Anda:</div>',
+          input: 'text',
+          inputValue: defaultName,
+          showCancelButton: true,
+          confirmButtonText: '💾 Simpan Kustomisasi',
+          cancelButtonText: 'Batal',
+          background: '#0f172a',
+          color: '#ffffff',
+          customClass: { popup: 'sicekas-swal-modal', confirmButton: 'btn-swal-teal', cancelButton: 'btn-swal-cancel' },
+          inputValidator: (v) => { if (!v || !v.trim()) return 'Nama save-an kustomisasi wajib diisi!'; }
+        });
+        if (!isConfirmed || !value) return;
+        presetName = value.trim();
+      } else {
+        presetName = (prompt('Nama Save-an Kustomisasi Tampilan Cetak:', defaultName) || '').trim();
+        if (!presetName) return;
+      }
+
+      const payload = {
+        id: `cpreset-${Date.now()}-${Math.random().toString(36).substr(2, 5)}`,
+        username: actor.username,
+        nama_preset: presetName,
+        settings: { ...sppdCustomSettings },
+        leaf_patches: collectSppdLeafPatches(),
+        created_at: new Date().toISOString()
+      };
+
+      const res = await CloudflareDB.saveSppdCustomPreset(payload);
+      if (!res || res.success === false) {
+        if (typeof showToast === 'function') {
+          showToast((res && res.error) || 'Gagal menyimpan kustomisasi tampilan.', 'error');
+        }
+        return;
+      }
+
+      const savedItem = res.item || payload;
+      this.presets = [savedItem, ...this.presets.filter(p => p.id !== savedItem.id)];
+      this.selectedId = savedItem.id;
+      this.renderDropdown();
+
+      if (typeof showToast === 'function') {
+        showToast(`✓ Save-an kustomisasi "${presetName}" tersimpan & siap di-load kapan saja!`, 'success');
+      }
+    },
+
+    async deleteSelectedPreset() {
+      const targetId = this.selectEl ? this.selectEl.value : this.selectedId;
+      if (!targetId) {
+        if (typeof showToast === 'function') showToast('Pilih save-an kustomisasi yang ingin dihapus.', 'info');
+        return;
+      }
+      const preset = this.presets.find(p => p.id === targetId);
+      const name = preset ? preset.nama_preset : 'Save-an';
+
+      let ok = true;
+      if (typeof Swal !== 'undefined') {
+        const r = await Swal.fire({
+          title: 'Hapus Save-an Kustomisasi?',
+          text: `Hapus "${name}" dari daftar kustomisasi tersimpan?`,
+          icon: 'warning',
+          showCancelButton: true,
+          confirmButtonText: 'Ya, Hapus',
+          cancelButtonText: 'Batal',
+          confirmButtonColor: '#ef4444',
+          background: '#0f172a',
+          color: '#ffffff'
+        });
+        ok = r.isConfirmed;
+      } else {
+        ok = confirm(`Hapus save-an kustomisasi "${name}"?`);
+      }
+      if (!ok) return;
+
+      const res = await CloudflareDB.deleteSppdCustomPreset(targetId);
+      if (res && res.success === false) {
+        if (typeof showToast === 'function') showToast(res.error || 'Gagal menghapus preset.', 'error');
+        return;
+      }
+
+      this.presets = this.presets.filter(p => p.id !== targetId);
+      this.selectedId = '';
+      this.renderDropdown();
+      if (typeof showToast === 'function') showToast(`✓ Save-an "${name}" dihapus.`, 'info');
+    }
+  };
+  window.SppdCustomPresetController = SppdCustomPresetController;
+
   const setSppdInlineEditMode = (enabled) => {
+    captureSppdLeafBaseline();
     const sheets = [
       document.getElementById('sppdSheetDepan'),
       document.getElementById('sppdSheetBelakang')
     ].filter(Boolean);
-
-    const isLeafTextEl = (el) => {
-      if (!el || !el.tagName) return false;
-      const tag = el.tagName.toUpperCase();
-      if (!['TD', 'TH', 'P', 'DIV', 'SPAN'].includes(tag)) return false;
-      if (el.classList.contains('sppd-barcode-img') || el.classList.contains('sppd-kop-logo') || el.classList.contains('sppd-sig-barcode-wrap') || el.classList.contains('sppd-title-divider') || el.classList.contains('sppd-kop-divider')) return false;
-      if (el.querySelector('table, tbody, tr, td, p, div, img')) return false;
-      return true;
-    };
 
     sheets.forEach((sheet) => {
       sheet.classList.toggle('sppd-inline-editing', !!enabled);
@@ -8428,7 +8835,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
       if (enabled) {
         sheet.querySelectorAll('td, th, p, div, span').forEach((el) => {
-          if (isLeafTextEl(el)) {
+          if (isLeafSppdTextEl(el)) {
             el.setAttribute('contenteditable', 'true');
             el.setAttribute('spellcheck', 'false');
             el.setAttribute('data-sppd-inline-editable', 'true');
@@ -8820,17 +9227,41 @@ document.addEventListener('DOMContentLoaded', () => {
         sppdCustomSettings.fontColor = '#000000';
         sppdCustomSettings.fontFamily = 'arial';
         saveSppdCustomSettings();
-        // Reset any inline per-word color/rich formatting inside SPPD sheets
-        document.querySelectorAll('.sppd-doc-sheet-exact span[data-sppd-rich]').forEach((sp) => {
-          sp.replaceWith(...sp.childNodes);
-        });
+        resetSppdLeafBaseline();
         if (typeof syncSppdLptData === 'function') syncSppdLptData();
         applySppdCustomSettingsToDOM();
+        SppdCustomPresetController.selectedId = '';
+        if (SppdCustomPresetController.selectEl) SppdCustomPresetController.selectEl.value = '';
         if (typeof showToast === 'function') {
           showToast('Format & warna teks dokumen dikembalikan ke pengaturan standar resmi', 'info');
         }
       });
     }
+
+    // Bind Save / Load / Delete Print Customizer Preset Bar
+    captureSppdLeafBaseline();
+    const btnSavePreset = document.getElementById('btnSaveSppdCustomPreset');
+    const btnLoadPreset = document.getElementById('btnLoadSppdCustomPreset');
+    const btnDelPreset = document.getElementById('btnDeleteSppdCustomPreset');
+    const selPreset = document.getElementById('selectSppdCustomPreset');
+
+    if (btnSavePreset) {
+      btnSavePreset.addEventListener('click', () => SppdCustomPresetController.saveCurrentPreset());
+    }
+    if (btnLoadPreset) {
+      btnLoadPreset.addEventListener('click', () => SppdCustomPresetController.applyPresetById());
+    }
+    if (btnDelPreset) {
+      btnDelPreset.addEventListener('click', () => SppdCustomPresetController.deleteSelectedPreset());
+    }
+    if (selPreset) {
+      selPreset.addEventListener('change', (e) => {
+        if (e.target.value) {
+          SppdCustomPresetController.applyPresetById(e.target.value);
+        }
+      });
+    }
+    SppdCustomPresetController.loadPresets();
   };
 
   // ==========================================================================

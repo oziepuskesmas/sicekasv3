@@ -6137,6 +6137,58 @@ body.theme-light .btn-poa-back-mine:hover {
   margin: 0 2px;
 }
 
+.sppd-customizer-preset-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px dashed rgba(148, 163, 184, 0.22);
+}
+.sppd-preset-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 11px;
+  border-radius: 8px;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: rgba(15, 23, 42, 0.72);
+  color: #e2e8f0;
+  transition: all 0.15s ease;
+}
+.sppd-preset-btn.save {
+  border-color: rgba(16, 185, 129, 0.45);
+  background: rgba(16, 185, 129, 0.14);
+  color: #34d399;
+}
+.sppd-preset-btn.save:hover {
+  background: rgba(16, 185, 129, 0.26);
+  color: #ffffff;
+}
+.sppd-preset-btn.load {
+  border-color: rgba(56, 189, 248, 0.45);
+  background: rgba(56, 189, 248, 0.14);
+  color: #38bdf8;
+}
+.sppd-preset-btn.load:hover {
+  background: rgba(56, 189, 248, 0.26);
+  color: #ffffff;
+}
+.sppd-preset-btn.del {
+  border-color: rgba(239, 68, 68, 0.35);
+  background: rgba(239, 68, 68, 0.1);
+  color: #f87171;
+  padding: 5px 9px;
+}
+.sppd-preset-btn.del:hover {
+  background: rgba(239, 68, 68, 0.25);
+  color: #ffffff;
+}
+
 @media print {
   .sppd-word-floating-bar {
     display: none !important;
