@@ -1743,8 +1743,188 @@ async function handleApiRequest(request, env, ctx) {
     }
 
     // ------------------------------------------------------------------------
-    // 7. SPPD & LPT (/api/sppd, /api/sppd/save)
+    // 7. SPPD & LPT (/api/sppd, /api/sppd/save, /api/sppd/usage, /api/sppd/delete)
     // ------------------------------------------------------------------------
+    const normalizeSppdKeyNip = (val) => String(val || '').replace(/^(nip|nrp)\.?\s*/i, '').replace(/[^a-zA-Z0-9]/g, '').toLowerCase();
+    const normalizeSppdKeyNama = (val) => String(val || '').toLowerCase().replace(/^\d+\.\s*/, '').split('(')[0].replace(/^(dr\.|drg\.|h\.|hj\.)\s*/i, '').replace(/\s+/g, ' ').trim();
+
+    const ensureSppdExtraColumns = async () => {
+      try { await db.prepare("ALTER TABLE sppd_lpt ADD COLUMN pengikut_data TEXT DEFAULT '[]'").run(); } catch(e) {}
+      try { await db.prepare("ALTER TABLE sppd_lpt ADD COLUMN created_by_username TEXT").run(); } catch(e) {}
+      try { await db.prepare("ALTER TABLE sppd_lpt ADD COLUMN created_by_nama TEXT").run(); } catch(e) {}
+      try { await db.prepare("ALTER TABLE sppd_templates ADD COLUMN created_by_nama TEXT").run(); } catch(e) {}
+    };
+
+    const parsePengikutList = (raw) => {
+      let arr = [];
+      if (Array.isArray(raw)) arr = raw;
+      else if (typeof raw === 'string' && raw.trim()) {
+        try {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed)) arr = parsed;
+        } catch (e) {}
+      }
+      return arr.map(p => {
+        if (!p) return null;
+        if (typeof p === 'string') {
+          const nm = p.trim();
+          return nm ? { nama: nm, nip: '', ket: '' } : null;
+        }
+        const selectVal = String(p.selectVal || '').trim();
+        const customNama = String(p.customNama || '').trim();
+        const directNama = String(p.nama || '').trim();
+        const nama = (selectVal === '__custom__' ? customNama : (selectVal || customNama || directNama)).trim();
+        const nip = String(p.customNip || p.nip || '').trim();
+        const ket = String(p.customKet || p.ket || '').trim();
+        if (!nama || nama === '__custom__') return null;
+        return { nama, nip, ket };
+      }).filter(Boolean);
+    };
+
+    const extractSppdParticipants = (pegawaiNama, pegawaiNip, pengikutRaw) => {
+      const list = [];
+      const seen = new Set();
+      const pushPerson = (nama, nip, role) => {
+        const cleanNama = String(nama || '').trim();
+        const cleanNip = String(nip || '').trim();
+        if (!cleanNama) return;
+        const key = normalizeSppdKeyNama(cleanNama) || normalizeSppdKeyNip(cleanNip);
+        if (!key || seen.has(key)) return;
+        seen.add(key);
+        list.push({
+          nama: cleanNama,
+          nip: cleanNip,
+          normNama: normalizeSppdKeyNama(cleanNama),
+          normNip: normalizeSppdKeyNip(cleanNip),
+          role
+        });
+      };
+      pushPerson(pegawaiNama, pegawaiNip, 'Pelaksana');
+      parsePengikutList(pengikutRaw).forEach(p => pushPerson(p.nama, p.nip, 'Pengikut'));
+      return list;
+    };
+
+    const doDateRangesOverlap = (startA, endA, startB, endB) => {
+      const sA = String(startA || '').trim().slice(0, 10);
+      const eA = String(endA || startA || '').trim().slice(0, 10);
+      const sB = String(startB || '').trim().slice(0, 10);
+      const eB = String(endB || startB || '').trim().slice(0, 10);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(sA) || !/^\d{4}-\d{2}-\d{2}$/.test(sB)) return false;
+      const effEA = /^\d{4}-\d{2}-\d{2}$/.test(eA) && eA >= sA ? eA : sA;
+      const effEB = /^\d{4}-\d{2}-\d{2}$/.test(eB) && eB >= sB ? eB : sB;
+      return sA <= effEB && sB <= effEA;
+    };
+
+    const collectAllUsedSppdRecords = async () => {
+      await ensureSppdExtraColumns();
+      const [usersRes, sppdRes, tmplRes] = await Promise.all([
+        db.prepare('SELECT username, nama, nip FROM users').all().catch(() => ({ results: [] })),
+        db.prepare('SELECT * FROM sppd_lpt ORDER BY tanggal_berangkat DESC, created_at DESC').all().catch(() => ({ results: [] })),
+        db.prepare("SELECT * FROM sppd_templates WHERE (template_type = 'sppd' OR template_type IS NULL) AND id NOT LIKE 'tmpl-default-%' ORDER BY tgl_berangkat DESC, created_at DESC").all().catch(() => ({ results: [] }))
+      ]);
+
+      const userMap = new Map();
+      (usersRes.results || []).forEach(u => {
+        if (u.username) userMap.set(String(u.username).trim().toLowerCase(), u.nama || u.username);
+      });
+
+      const combined = [];
+      (sppdRes.results || []).forEach(r => {
+        const start = String(r.tanggal_berangkat || '').trim().slice(0, 10);
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(start)) return;
+        const end = String(r.tanggal_kembali || start).trim().slice(0, 10);
+        const creatorUser = String(r.created_by_username || '').trim();
+        const creatorName = String(r.created_by_nama || '').trim() || (creatorUser ? userMap.get(creatorUser.toLowerCase()) : '') || r.petugas_nama || 'Petugas';
+        const pengikut = parsePengikutList(r.pengikut_data);
+        const participants = extractSppdParticipants(r.petugas_nama, r.petugas_nip, pengikut);
+        combined.push({
+          id: r.id,
+          source: 'sppd_lpt',
+          no_surat: r.no_surat || '',
+          tgl_berangkat: start,
+          tgl_kembali: /^\d{4}-\d{2}-\d{2}$/.test(end) && end >= start ? end : start,
+          maksud_kegiatan: r.maksud_perjalanan || '',
+          tempat_tujuan: r.tempat_tujuan || '',
+          pegawai_nama: r.petugas_nama || '',
+          pegawai_nip: r.petugas_nip || '',
+          pengikut_data: pengikut,
+          orang_list: participants.map(p => p.nama),
+          pembuat_username: creatorUser,
+          pembuat_nama: creatorName,
+          created_at: r.created_at,
+          updated_at: r.updated_at
+        });
+      });
+
+      (tmplRes.results || []).forEach(t => {
+        const start = String(t.tgl_berangkat || '').trim().slice(0, 10);
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(start)) return;
+        const end = String(t.tgl_kembali || start).trim().slice(0, 10);
+        const creatorUser = String(t.username || '').trim();
+        const creatorName = String(t.created_by_nama || '').trim() || (creatorUser ? userMap.get(creatorUser.toLowerCase()) : '') || t.pegawai_nama || 'Petugas';
+        const pengikut = parsePengikutList(t.pengikut_data);
+        const participants = extractSppdParticipants(t.pegawai_nama, t.pegawai_nip, pengikut);
+        combined.push({
+          id: t.id,
+          source: 'sppd_templates',
+          no_surat: t.no_surat || '',
+          tgl_berangkat: start,
+          tgl_kembali: /^\d{4}-\d{2}-\d{2}$/.test(end) && end >= start ? end : start,
+          maksud_kegiatan: t.maksud_kegiatan || t.nama_template || '',
+          tempat_tujuan: t.tempat_tujuan || '',
+          pegawai_nama: t.pegawai_nama || '',
+          pegawai_nip: t.pegawai_nip || '',
+          pengikut_data: pengikut,
+          orang_list: participants.map(p => p.nama),
+          pembuat_username: creatorUser,
+          pembuat_nama: creatorName,
+          created_at: t.created_at,
+          updated_at: t.updated_at
+        });
+      });
+
+      combined.sort((a, b) => (b.tgl_berangkat || '').localeCompare(a.tgl_berangkat || '') || (b.created_at || '').localeCompare(a.created_at || ''));
+      return combined;
+    };
+
+    const checkSppdDateConflicts = async ({ excludeId, tgl_berangkat, tgl_kembali, pegawai_nama, pegawai_nip, pengikut_data }) => {
+      const start = String(tgl_berangkat || '').trim().slice(0, 10);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(start)) return [];
+      const end = String(tgl_kembali || start).trim().slice(0, 10);
+      const candidatePeople = extractSppdParticipants(pegawai_nama, pegawai_nip, pengikut_data);
+      if (candidatePeople.length === 0) return [];
+
+      const existingRecords = await collectAllUsedSppdRecords();
+      const conflicts = [];
+
+      for (const rec of existingRecords) {
+        if (excludeId && rec.id === excludeId) continue;
+        if (!doDateRangesOverlap(start, end, rec.tgl_berangkat, rec.tgl_kembali)) continue;
+
+        const recPeople = extractSppdParticipants(rec.pegawai_nama, rec.pegawai_nip, rec.pengikut_data);
+        const matchedNames = [];
+        for (const cand of candidatePeople) {
+          const hit = recPeople.find(rp =>
+            (cand.normNip && rp.normNip && cand.normNip === rp.normNip) ||
+            (cand.normNama && rp.normNama && cand.normNama === rp.normNama)
+          );
+          if (hit) matchedNames.push(cand.nama);
+        }
+        if (matchedNames.length > 0) {
+          conflicts.push({
+            id: rec.id,
+            source: rec.source,
+            tgl_berangkat: rec.tgl_berangkat,
+            tgl_kembali: rec.tgl_kembali,
+            maksud_kegiatan: rec.maksud_kegiatan,
+            pembuat_nama: rec.pembuat_nama,
+            matched_names: matchedNames
+          });
+        }
+      }
+      return conflicts;
+    };
+
     const authorizeSppdActor = async (actor, targets = []) => {
       if (!actor || (!actor.username && !actor.nip && !actor.nama)) {
         return { allowed: true };
@@ -1771,6 +1951,23 @@ async function handleApiRequest(request, env, ctx) {
       if (!username && !nip && !nama) return null;
       return { username, nip, nama };
     };
+
+    if (pathname === '/api/sppd/usage' && method === 'GET') {
+      const bulan = url.searchParams.get('bulan');
+      const tahun = url.searchParams.get('tahun');
+      let records = await collectAllUsedSppdRecords();
+
+      if (bulan && tahun) {
+        const bStr = String(parseInt(bulan, 10)).padStart(2, '0');
+        const tStr = String(parseInt(tahun, 10));
+        const monthStart = `${tStr}-${bStr}-01`;
+        const lastDay = new Date(parseInt(tahun, 10), parseInt(bulan, 10), 0).getDate();
+        const monthEnd = `${tStr}-${bStr}-${String(lastDay).padStart(2, '0')}`;
+        records = records.filter(r => doDateRangesOverlap(r.tgl_berangkat, r.tgl_kembali, monthStart, monthEnd));
+      }
+
+      return jsonResponse({ success: true, total: records.length, data: records });
+    }
 
     if (pathname === '/api/sppd' && method === 'GET') {
       const id = url.searchParams.get('id');
@@ -1816,18 +2013,38 @@ async function handleApiRequest(request, env, ctx) {
     }
 
     if (pathname === '/api/sppd/save' && method === 'POST') {
+      await ensureSppdExtraColumns();
       const item = await request.json();
       const id = item.id || `sppd-${Date.now()}`;
       const fotoJson = typeof item.foto_dokumentasi === 'string' ? item.foto_dokumentasi : JSON.stringify(item.foto_dokumentasi || []);
+      const pengikutJson = typeof item.pengikut_data === 'string' ? item.pengikut_data : JSON.stringify(item.pengikut_data || []);
 
-      const existing = await db.prepare('SELECT id, petugas_nip, petugas_nama FROM sppd_lpt WHERE id = ?').bind(id).first();
+      const existing = await db.prepare('SELECT id, petugas_nip, petugas_nama, created_by_username FROM sppd_lpt WHERE id = ?').bind(id).first();
       const targets = [{ nip: item.petugas_nip || '', nama: item.petugas_nama || '' }];
       if (existing) {
-        targets.push({ nip: existing.petugas_nip || '', nama: existing.petugas_nama || '' });
+        targets.push({ username: existing.created_by_username || '', nip: existing.petugas_nip || '', nama: existing.petugas_nama || '' });
       }
       const authRes = await authorizeSppdActor(item.actor, targets);
       if (!authRes.allowed) {
         return jsonResponse({ success: false, error: authRes.error }, 403);
+      }
+
+      // Check date & participant conflicts across all accounts (pelaksana + pengikut)
+      const conflicts = await checkSppdDateConflicts({
+        excludeId: id,
+        tgl_berangkat: item.tanggal_berangkat,
+        tgl_kembali: item.tanggal_kembali,
+        pegawai_nama: item.petugas_nama,
+        pegawai_nip: item.petugas_nip,
+        pengikut_data: pengikutJson
+      });
+      if (conflicts.length > 0) {
+        const first = conflicts[0];
+        return jsonResponse({
+          success: false,
+          error: `Tanggal ${first.tgl_berangkat} sudah digunakan oleh ${first.matched_names.join(', ')} untuk kegiatan "${first.maksud_kegiatan}" (dibuat oleh ${first.pembuat_nama}).`,
+          conflicts
+        }, 409);
       }
 
       // Check 30 records limit per user for SPPD & LPT archives
@@ -1842,9 +2059,12 @@ async function handleApiRequest(request, env, ctx) {
         }
       }
 
+      const creatorUsername = (authRes.user && authRes.user.username) || (item.actor && item.actor.username) || item.created_by_username || '';
+      const creatorNama = (authRes.user && authRes.user.nama) || (item.actor && item.actor.nama) || item.created_by_nama || item.petugas_nama || '';
+
       await db.prepare(`
-        INSERT INTO sppd_lpt (id, no_surat, tanggal_surat, petugas_nip, petugas_nama, maksud_perjalanan, tempat_tujuan, tanggal_berangkat, tanggal_kembali, lama_hari, alat_angkut, hasil_kegiatan, kendala_masalah, saran_tindak_lanjut, foto_dokumentasi, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+        INSERT INTO sppd_lpt (id, no_surat, tanggal_surat, petugas_nip, petugas_nama, maksud_perjalanan, tempat_tujuan, tanggal_berangkat, tanggal_kembali, lama_hari, alat_angkut, hasil_kegiatan, kendala_masalah, saran_tindak_lanjut, foto_dokumentasi, pengikut_data, created_by_username, created_by_nama, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
         ON CONFLICT(id) DO UPDATE SET
           no_surat = excluded.no_surat,
           tanggal_surat = excluded.tanggal_surat,
@@ -1858,6 +2078,9 @@ async function handleApiRequest(request, env, ctx) {
           kendala_masalah = excluded.kendala_masalah,
           saran_tindak_lanjut = excluded.saran_tindak_lanjut,
           foto_dokumentasi = excluded.foto_dokumentasi,
+          pengikut_data = excluded.pengikut_data,
+          created_by_username = COALESCE(sppd_lpt.created_by_username, excluded.created_by_username),
+          created_by_nama = COALESCE(sppd_lpt.created_by_nama, excluded.created_by_nama),
           updated_at = CURRENT_TIMESTAMP
       `).bind(
         id,
@@ -1874,10 +2097,33 @@ async function handleApiRequest(request, env, ctx) {
         item.hasil_kegiatan || '',
         item.kendala_masalah || '',
         item.saran_tindak_lanjut || '',
-        fotoJson
+        fotoJson,
+        pengikutJson,
+        creatorUsername,
+        creatorNama
       ).run();
 
       return jsonResponse({ success: true, message: 'SPPD & LPT berhasil disimpan ke Cloudflare D1!', id });
+    }
+
+    if (pathname === '/api/sppd/delete' && (method === 'DELETE' || method === 'POST')) {
+      const body = await request.json();
+      const id = body.id;
+      const actor = body.actor;
+      if (!id) return jsonResponse({ success: false, error: 'ID SPPD diperlukan.' }, 400);
+      const existing = await db.prepare('SELECT id, petugas_nip, petugas_nama, created_by_username FROM sppd_lpt WHERE id = ?').bind(id).first();
+      if (existing) {
+        const authRes = await authorizeSppdActor(actor, [{
+          username: existing.created_by_username || '',
+          nip: existing.petugas_nip || '',
+          nama: existing.petugas_nama || ''
+        }]);
+        if (!authRes.allowed) {
+          return jsonResponse({ success: false, error: authRes.error }, 403);
+        }
+      }
+      await db.prepare('DELETE FROM sppd_lpt WHERE id = ?').bind(id).run();
+      return jsonResponse({ success: true, message: 'Data SPPD berhasil dihapus.' });
     }
 
     // ------------------------------------------------------------------------
@@ -2140,6 +2386,7 @@ async function handleApiRequest(request, env, ctx) {
       try { await db.prepare("ALTER TABLE sppd_templates ADD COLUMN lpt_data TEXT DEFAULT '{}'").run(); } catch(e) {}
       try { await db.prepare("ALTER TABLE sppd_templates ADD COLUMN dok_data TEXT DEFAULT '{}'").run(); } catch(e) {}
       try { await db.prepare("ALTER TABLE sppd_templates ADD COLUMN is_favorite INTEGER DEFAULT 0").run(); } catch(e) {}
+      await ensureSppdExtraColumns();
 
       const existing = await db.prepare('SELECT id, username, pegawai_nip, pegawai_nama FROM sppd_templates WHERE id = ?').bind(id).first();
 
@@ -2173,10 +2420,30 @@ async function handleApiRequest(request, env, ctx) {
 
       const finalPegawaiNama = (authRes.user && !authRes.isAdmin) ? (authRes.user.nama || item.pegawai_nama || '') : (item.pegawai_nama || '');
       const finalPegawaiNip = (authRes.user && !authRes.isAdmin) ? (authRes.user.nip || item.pegawai_nip || '') : (item.pegawai_nip || '');
+      const creatorNama = (authRes.user && authRes.user.nama) || (item.actor && item.actor.nama) || finalPegawaiNama || targetUser;
+
+      if (templateType === 'sppd' && item.tgl_berangkat) {
+        const conflicts = await checkSppdDateConflicts({
+          excludeId: id,
+          tgl_berangkat: item.tgl_berangkat,
+          tgl_kembali: item.tgl_kembali,
+          pegawai_nama: finalPegawaiNama,
+          pegawai_nip: finalPegawaiNip,
+          pengikut_data: pengikutJson
+        });
+        if (conflicts.length > 0) {
+          const first = conflicts[0];
+          return jsonResponse({
+            success: false,
+            error: `Tanggal ${first.tgl_berangkat} sudah digunakan oleh ${first.matched_names.join(', ')} untuk kegiatan "${first.maksud_kegiatan}" (dibuat oleh ${first.pembuat_nama}).`,
+            conflicts
+          }, 409);
+        }
+      }
 
       await db.prepare(`
-        INSERT INTO sppd_templates (id, template_type, nama_template, username, no_surat, tgl_berangkat, tgl_kembali, pegawai_nama, pegawai_nip, maksud_kegiatan, tempat_berangkat, tempat_tujuan, pengikut_data, lpt_data, dok_data, is_favorite, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+        INSERT INTO sppd_templates (id, template_type, nama_template, username, no_surat, tgl_berangkat, tgl_kembali, pegawai_nama, pegawai_nip, maksud_kegiatan, tempat_berangkat, tempat_tujuan, pengikut_data, lpt_data, dok_data, created_by_nama, is_favorite, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
         ON CONFLICT(id) DO UPDATE SET
           template_type = excluded.template_type,
           nama_template = excluded.nama_template,
@@ -2192,6 +2459,7 @@ async function handleApiRequest(request, env, ctx) {
           pengikut_data = excluded.pengikut_data,
           lpt_data = excluded.lpt_data,
           dok_data = excluded.dok_data,
+          created_by_nama = COALESCE(sppd_templates.created_by_nama, excluded.created_by_nama),
           is_favorite = excluded.is_favorite,
           updated_at = CURRENT_TIMESTAMP
       `).bind(
@@ -2210,6 +2478,7 @@ async function handleApiRequest(request, env, ctx) {
         pengikutJson,
         lptJson,
         dokJson,
+        creatorNama,
         item.is_favorite ? 1 : 0
       ).run();
 

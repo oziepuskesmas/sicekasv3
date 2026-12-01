@@ -1542,6 +1542,33 @@ document.addEventListener('DOMContentLoaded', () => {
       return [];
     },
 
+    async fetchSppdUsage(bulan, tahun, force = false) {
+      try {
+        if (!force && window.__SICEKAS_SPPD_USAGE_CACHE && !bulan && !tahun) {
+          const age = Date.now() - (window.__SICEKAS_SPPD_USAGE_CACHE_TS || 0);
+          if (age < 15000) return window.__SICEKAS_SPPD_USAGE_CACHE;
+        }
+        const params = new URLSearchParams();
+        if (bulan) params.set('bulan', String(bulan));
+        if (tahun) params.set('tahun', String(tahun));
+        params.set('_t', String(Date.now()));
+        const res = await fetch(`/api/sppd/usage?${params.toString()}`, { cache: 'no-store' });
+        if (res.ok) {
+          const json = await res.json();
+          if (json.success && Array.isArray(json.data)) {
+            if (!bulan && !tahun) {
+              window.__SICEKAS_SPPD_USAGE_CACHE = json.data;
+              window.__SICEKAS_SPPD_USAGE_CACHE_TS = Date.now();
+            }
+            return json.data;
+          }
+        }
+      } catch (e) {
+        console.warn('Error fetching SPPD usage:', e);
+      }
+      return [];
+    },
+
     async saveSppd(item) {
       const actor = getSppdActorContext();
       const isAdmin = isSppdAdminUser(actor);
@@ -1549,6 +1576,8 @@ document.addEventListener('DOMContentLoaded', () => {
         ...(item || {}),
         petugas_nama: isAdmin ? (item?.petugas_nama || actor.nama) : actor.nama,
         petugas_nip: isAdmin ? (item?.petugas_nip || actor.nip) : actor.nip,
+        created_by_username: actor.username,
+        created_by_nama: actor.nama || actor.username,
         actor
       };
       try {
@@ -1558,8 +1587,11 @@ document.addEventListener('DOMContentLoaded', () => {
           body: JSON.stringify(payload)
         });
         const json = await res.json().catch(() => ({}));
-        if (res.ok) return json;
-        return { success: false, error: json.error || `Gagal menyimpan SPPD (${res.status})` };
+        if (res.ok) {
+          window.__SICEKAS_SPPD_USAGE_CACHE = null;
+          return json;
+        }
+        return { success: false, status: res.status, conflicts: json.conflicts || [], error: json.error || `Gagal menyimpan SPPD (${res.status})` };
       } catch (e) {
         console.warn('Error saving SPPD to Cloudflare D1:', e);
         return { success: false, error: e.message };
@@ -8570,9 +8602,254 @@ document.addEventListener('DOMContentLoaded', () => {
   if (sppdLptSelectForm) sppdLptSelectForm.addEventListener('change', updateFormDisplay);
   if (sppdDisplayPart) sppdDisplayPart.addEventListener('change', updateFormDisplay);
 
+  const collectSppdCurrentFormPeople = () => {
+    const people = [];
+    const seen = new Set();
+    const pushPerson = (nama, nip, ket, role) => {
+      const cleanNama = String(nama || '').trim();
+      const cleanNip = String(nip || '').trim();
+      if (!cleanNama || cleanNama === '__custom__') return;
+      const key = cleanSppdNama(cleanNama) || normalizeSppdNip(cleanNip);
+      if (!key || seen.has(key)) return;
+      seen.add(key);
+      people.push({
+        nama: cleanNama,
+        nip: cleanNip,
+        ket: String(ket || '').trim(),
+        normNama: cleanSppdNama(cleanNama),
+        normNip: normalizeSppdNip(cleanNip),
+        role
+      });
+    };
+
+    const pegEl = document.getElementById('sppdInputPegawai');
+    if (pegEl && pegEl.selectedIndex >= 0) {
+      const opt = pegEl.options[pegEl.selectedIndex];
+      if (opt && opt.value) {
+        pushPerson(opt.value, opt.getAttribute('data-nip') || '', opt.getAttribute('data-jabatan') || '', 'Pelaksana');
+      }
+    }
+
+    for (let i = 1; i <= 4; i++) {
+      const sel = document.getElementById(`sppdPengikutSelect${i}`);
+      const inpNama = document.getElementById(`sppdPengikutInputNama${i}`);
+      const inpNip = document.getElementById(`sppdPengikutInputNip${i}`);
+      const inpKet = document.getElementById(`sppdPengikutInputKet${i}`);
+      const selVal = sel ? sel.value : '';
+      const nama = selVal === '__custom__' ? (inpNama ? inpNama.value : '') : (selVal || (inpNama ? inpNama.value : ''));
+      const nip = inpNip ? inpNip.value : '';
+      const ket = inpKet ? inpKet.value : '';
+      pushPerson(nama, nip, ket, `Pengikut #${i}`);
+    }
+    return people;
+  };
+
+  const collectSppdPengikutPayload = () => {
+    const list = [];
+    for (let i = 1; i <= 4; i++) {
+      const sel = document.getElementById(`sppdPengikutSelect${i}`);
+      const inpNama = document.getElementById(`sppdPengikutInputNama${i}`);
+      const inpNip = document.getElementById(`sppdPengikutInputNip${i}`);
+      const inpKet = document.getElementById(`sppdPengikutInputKet${i}`);
+      const selectVal = sel ? sel.value : '';
+      const customNama = inpNama ? inpNama.value.trim() : '';
+      const customNip = inpNip ? inpNip.value.trim() : '';
+      const customKet = inpKet ? inpKet.value.trim() : '';
+      if ((selectVal && selectVal !== '__custom__') || customNama) {
+        list.push({ index: i, selectVal, customNama, customNip, customKet });
+      }
+    }
+    return list;
+  };
+
+  const doSppdDatesOverlap = (sA, eA, sB, eB) => {
+    const startA = String(sA || '').trim().slice(0, 10);
+    const endA = String(eA || sA || '').trim().slice(0, 10);
+    const startB = String(sB || '').trim().slice(0, 10);
+    const endB = String(eB || sB || '').trim().slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(startA) || !/^\d{4}-\d{2}-\d{2}$/.test(startB)) return false;
+    const effEA = /^\d{4}-\d{2}-\d{2}$/.test(endA) && endA >= startA ? endA : startA;
+    const effEB = /^\d{4}-\d{2}-\d{2}$/.test(endB) && endB >= startB ? endB : startB;
+    return startA <= effEB && startB <= effEA;
+  };
+
+  window.checkSppdDateAndPeopleUsage = async (forceRefresh = false) => {
+    const banner = document.getElementById('sppdDateConflictBanner');
+    const tglBerangkat = document.getElementById('sppdInputTglBerangkat')?.value || '';
+    const tglKembali = document.getElementById('sppdInputTglKembali')?.value || tglBerangkat;
+    if (!tglBerangkat) {
+      if (banner) { banner.style.display = 'none'; banner.innerHTML = ''; }
+      return { hasConflict: false, conflicts: [], dateRecords: [] };
+    }
+
+    const usageList = await CloudflareDB.fetchSppdUsage(null, null, forceRefresh);
+    const dateRecords = (usageList || []).filter(rec => doSppdDatesOverlap(tglBerangkat, tglKembali, rec.tgl_berangkat, rec.tgl_kembali));
+    const currentPeople = collectSppdCurrentFormPeople();
+    const conflicts = [];
+
+    dateRecords.forEach(rec => {
+      const recNames = Array.isArray(rec.orang_list) && rec.orang_list.length > 0
+        ? rec.orang_list
+        : [rec.pegawai_nama, ...((Array.isArray(rec.pengikut_data) ? rec.pengikut_data : []).map(p => p.nama))].filter(Boolean);
+      const recNorms = recNames.map(n => ({ raw: n, norm: cleanSppdNama(n) }));
+      const matched = [];
+      currentPeople.forEach(cp => {
+        if (recNorms.some(rn => rn.norm && cp.normNama && rn.norm === cp.normNama)) {
+          matched.push(cp.nama);
+        }
+      });
+      if (matched.length > 0) {
+        conflicts.push({ ...rec, matched_names: matched });
+      }
+    });
+
+    if (banner) {
+      if (conflicts.length > 0) {
+        const listHtml = conflicts.map(c => {
+          const tglLabel = c.tgl_kembali && c.tgl_kembali !== c.tgl_berangkat ? `${c.tgl_berangkat} s/d ${c.tgl_kembali}` : c.tgl_berangkat;
+          return `<li style="margin-top: 4px;"><strong>${c.matched_names.join(', ')}</strong> — ${c.maksud_kegiatan || 'Kegiatan SPPD'} (${tglLabel}, dibuat oleh <em>${c.pembuat_nama || c.pembuat_username || 'Petugas'}</em>)</li>`;
+        }).join('');
+        banner.style.display = 'block';
+        banner.style.background = 'rgba(239, 68, 68, 0.14)';
+        banner.style.border = '1px solid rgba(239, 68, 68, 0.45)';
+        banner.style.color = '#fecaca';
+        banner.innerHTML = `
+          <div style="font-weight: 700; color: #fca5a5; display: flex; align-items: center; gap: 6px;">
+            <span>⛔</span>
+            <span>Bentrok Jadwal SPPD! Nama berikut sudah terpakai pada tanggal ini:</span>
+          </div>
+          <ul style="margin: 4px 0 0 18px; padding: 0;">${listHtml}</ul>
+        `;
+      } else if (dateRecords.length > 0) {
+        const usedHtml = dateRecords.map(r => {
+          const people = (Array.isArray(r.orang_list) ? r.orang_list : []).join(', ') || r.pegawai_nama;
+          return `<li style="margin-top: 3px;"><strong>${people}</strong> — ${r.maksud_kegiatan || 'SPPD'} <em>(Pembuat: ${r.pembuat_nama || r.pembuat_username || 'Petugas'})</em></li>`;
+        }).join('');
+        banner.style.display = 'block';
+        banner.style.background = 'rgba(245, 158, 11, 0.12)';
+        banner.style.border = '1px solid rgba(245, 158, 11, 0.35)';
+        banner.style.color = '#fde68a';
+        banner.innerHTML = `
+          <div style="font-weight: 700; color: #fcd34d; display: flex; align-items: center; gap: 6px;">
+            <span>⚠️</span>
+            <span>Tanggal ini sudah dipakai oleh pegawai berikut (tidak bisa dipilih lagi di tanggal ini):</span>
+          </div>
+          <ul style="margin: 4px 0 0 18px; padding: 0;">${usedHtml}</ul>
+        `;
+      } else {
+        banner.style.display = 'block';
+        banner.style.background = 'rgba(16, 185, 129, 0.10)';
+        banner.style.border = '1px solid rgba(16, 185, 129, 0.30)';
+        banner.style.color = '#a7f3d0';
+        banner.innerHTML = `<div style="display: flex; align-items: center; gap: 6px;"><span>✅</span><span>Tanggal tersedia — belum ada SPPD terdaftar pada tanggal ini.</span></div>`;
+      }
+    }
+
+    return { hasConflict: conflicts.length > 0, conflicts, dateRecords };
+  };
+
+  // Bind live conflict check on SPPD date, pegawai, and pengikut fields
+  ['sppdInputTglBerangkat', 'sppdInputTglKembali', 'sppdInputPegawai',
+   'sppdPengikutSelect1', 'sppdPengikutSelect2', 'sppdPengikutSelect3', 'sppdPengikutSelect4',
+   'sppdPengikutInputNama1', 'sppdPengikutInputNama2', 'sppdPengikutInputNama3', 'sppdPengikutInputNama4'
+  ].forEach(elId => {
+    const el = document.getElementById(elId);
+    if (el) {
+      el.addEventListener('change', () => { window.checkSppdDateAndPeopleUsage(false); });
+      if (el.tagName === 'INPUT') {
+        el.addEventListener('input', () => { window.checkSppdDateAndPeopleUsage(false); });
+      }
+    }
+  });
+  document.querySelectorAll('.sppd-btn-clear-pengikut, #btnResetSppdDates, #btnClearTglBerangkat, #btnClearTglKembali').forEach(btn => {
+    btn.addEventListener('click', () => { setTimeout(() => window.checkSppdDateAndPeopleUsage(false), 60); });
+  });
+
   if (btnSaveSppdLpt) {
-    btnSaveSppdLpt.addEventListener('click', () => {
-      showToast ? showToast('✓ Data SPPD, LPT & Dokumentasi berhasil disimpan!', 'success') : alert('✓ Data SPPD, LPT & Dokumentasi berhasil disimpan.');
+    btnSaveSppdLpt.addEventListener('click', async () => {
+      const noSurat = document.getElementById('sppdInputNoSurat')?.value?.trim() || '090/001/PKM-BK/2026';
+      const tglBerangkat = document.getElementById('sppdInputTglBerangkat')?.value?.trim() || '';
+      const tglKembali = document.getElementById('sppdInputTglKembali')?.value?.trim() || tglBerangkat;
+      const maksud = document.getElementById('sppdInputMaksud')?.value?.trim() || '';
+      const tujuan = document.getElementById('sppdInputTujuan')?.value?.trim() || '';
+      const pegEl = document.getElementById('sppdInputPegawai');
+      const pegOpt = pegEl && pegEl.selectedIndex >= 0 ? pegEl.options[pegEl.selectedIndex] : null;
+      const pegawaiNama = pegOpt ? pegOpt.value : '';
+      const pegawaiNip = pegOpt ? (pegOpt.getAttribute('data-nip') || '') : '';
+
+      if (!pegawaiNama) {
+        showToast ? showToast('Pilih Pegawai yang Bertugas terlebih dahulu.', 'error') : alert('Pilih Pegawai yang Bertugas terlebih dahulu.');
+        return;
+      }
+      if (!tglBerangkat) {
+        showToast ? showToast('Isi Tanggal Berangkat SPPD terlebih dahulu.', 'error') : alert('Isi Tanggal Berangkat SPPD terlebih dahulu.');
+        return;
+      }
+      if (!maksud) {
+        showToast ? showToast('Isi Maksud Kegiatan SPPD terlebih dahulu.', 'error') : alert('Isi Maksud Kegiatan SPPD terlebih dahulu.');
+        return;
+      }
+
+      const check = await window.checkSppdDateAndPeopleUsage(true);
+      if (check.hasConflict) {
+        const c = check.conflicts[0];
+        const msg = `Nama berikut sudah memiliki SPPD pada tanggal ${tglBerangkat}: ${c.matched_names.join(', ')} (${c.maksud_kegiatan || 'Kegiatan SPPD'}, dibuat oleh ${c.pembuat_nama || 'Petugas'}).`;
+        if (typeof Swal !== 'undefined') {
+          Swal.fire({ icon: 'error', title: 'Tanggal & Nama Sudah Terpakai', text: msg, background: '#0f172a', color: '#ffffff' });
+        } else {
+          showToast ? showToast(msg, 'error') : alert(msg);
+        }
+        return;
+      }
+
+      const pengikutData = collectSppdPengikutPayload();
+      const startObj = new Date(tglBerangkat);
+      const endObj = new Date(tglKembali);
+      const lamaHari = (!isNaN(startObj.getTime()) && !isNaN(endObj.getTime()))
+        ? Math.max(1, Math.round((endObj.getTime() - startObj.getTime()) / (1000 * 3600 * 24)) + 1)
+        : 1;
+
+      const origHtml = btnSaveSppdLpt.innerHTML;
+      btnSaveSppdLpt.disabled = true;
+      btnSaveSppdLpt.innerHTML = '<span>Menyimpan...</span>';
+
+      try {
+        const res = await CloudflareDB.saveSppd({
+          id: `sppd-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          no_surat: noSurat,
+          tanggal_surat: tglBerangkat,
+          petugas_nip: pegawaiNip,
+          petugas_nama: pegawaiNama,
+          maksud_perjalanan: maksud,
+          tempat_tujuan: tujuan || '-',
+          tanggal_berangkat: tglBerangkat,
+          tanggal_kembali: tglKembali,
+          lama_hari: lamaHari,
+          pengikut_data: pengikutData,
+          hasil_kegiatan: document.getElementById('lptInputProses')?.value || '',
+          kendala_masalah: document.getElementById('lptInputMasalah')?.value || '',
+          saran_tindak_lanjut: document.getElementById('lptInputKesimpulan')?.value || ''
+        });
+
+        if (!res || !res.success) {
+          const errMsg = (res && res.error) || 'Gagal menyimpan SPPD ke database.';
+          if (typeof Swal !== 'undefined') {
+            Swal.fire({ icon: 'error', title: 'Gagal Menyimpan SPPD', text: errMsg, background: '#0f172a', color: '#ffffff' });
+          } else {
+            showToast ? showToast(errMsg, 'error') : alert(errMsg);
+          }
+          return;
+        }
+
+        showToast ? showToast('✓ SPPD berhasil disimpan & dicatat ke Cloud D1!', 'success') : alert('✓ SPPD berhasil disimpan!');
+        await window.checkSppdDateAndPeopleUsage(true);
+        if (window.JadwalBOKController && typeof window.JadwalBOKController.renderBerandaSppdWidget === 'function') {
+          window.JadwalBOKController.renderBerandaSppdWidget();
+        }
+      } finally {
+        btnSaveSppdLpt.disabled = false;
+        btnSaveSppdLpt.innerHTML = origHtml;
+      }
     });
   }
 
@@ -11480,6 +11757,19 @@ document.addEventListener('DOMContentLoaded', () => {
         let dialogTitle = '';
 
         if (targetType === 'sppd') {
+          if (typeof window.checkSppdDateAndPeopleUsage === 'function') {
+            const conflictCheck = await window.checkSppdDateAndPeopleUsage(true);
+            if (conflictCheck && conflictCheck.hasConflict) {
+              const c = conflictCheck.conflicts[0];
+              const msg = `Tanggal ${c.tgl_berangkat} sudah digunakan oleh ${c.matched_names.join(', ')} untuk kegiatan "${c.maksud_kegiatan || 'SPPD'}" (dibuat oleh ${c.pembuat_nama || 'Petugas'}).`;
+              if (typeof Swal !== 'undefined') {
+                Swal.fire({ icon: 'error', title: 'Tanggal & Nama Sudah Terpakai', text: msg, background: '#0f172a', color: '#ffffff' });
+              } else {
+                alert(msg);
+              }
+              return;
+            }
+          }
           const kegText = document.getElementById('sppdInputMaksud')?.value || document.getElementById('sppdInputTujuan')?.value || 'SPPD';
           const tglSurat = document.getElementById('sppdInputTglBerangkat')?.value || '';
           defaultName = formatTemplateNameHelper(kegText, tglSurat);
@@ -11585,6 +11875,7 @@ document.addEventListener('DOMContentLoaded', () => {
           pengikut_data: snapshot.pengikut_data,
           lpt_data: snapshot.lpt_data,
           dok_data: dokData,
+          created_by_nama: actor.nama || actor.username,
           is_favorite: 0,
           created_at: new Date().toISOString()
         };
@@ -11598,6 +11889,16 @@ document.addEventListener('DOMContentLoaded', () => {
           this.templates = this.templates.filter(t => t.id !== payload.id);
           this.render();
           throw new Error((res && res.error) || 'Akses ditolak saat menyimpan template.');
+        }
+
+        if (targetType === 'sppd') {
+          window.__SICEKAS_SPPD_USAGE_CACHE = null;
+          if (typeof window.checkSppdDateAndPeopleUsage === 'function') {
+            window.checkSppdDateAndPeopleUsage(true);
+          }
+          if (window.JadwalBOKController && typeof window.JadwalBOKController.renderBerandaSppdWidget === 'function') {
+            window.JadwalBOKController.renderBerandaSppdWidget();
+          }
         }
 
         const typeLabel = targetType === 'lpt' ? 'LPT' : (targetType === 'dok' ? 'Foto Kegiatan' : 'SPPD');
@@ -13471,7 +13772,133 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     },
 
+    async renderBerandaSppdWidget() {
+      const container = document.getElementById('berandaSppdUsageContainer');
+      const countBadge = document.getElementById('berandaSppdCountBadge');
+      const searchInput = document.getElementById('inputBerandaSppdSearch');
+      if (!container) return;
+
+      if (searchInput && !searchInput.dataset.bound) {
+        searchInput.dataset.bound = '1';
+        searchInput.addEventListener('input', () => {
+          this.berandaSppdSearch = (searchInput.value || '').trim().toLowerCase();
+          this.renderBerandaSppdWidget();
+        });
+      }
+
+      const monthNames = ['', 'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+      const targetMonth = this.berandaMonth || (new Date().getMonth() + 1);
+      const targetYear = this.berandaYear || new Date().getFullYear();
+
+      const formatShortIndo = (dStr) => {
+        if (!dStr || !dStr.includes('-')) return dStr || '-';
+        const [y, m, d] = dStr.split('-');
+        const mName = monthNames[parseInt(m, 10)] || m;
+        return `${parseInt(d, 10)} ${mName} ${y}`;
+      };
+
+      const rows = await CloudflareDB.fetchSppdUsage(targetMonth, targetYear, true);
+      if (countBadge) countBadge.textContent = `${rows.length} SPPD`;
+
+      let displayed = rows;
+      const q = this.berandaSppdSearch || '';
+      if (q) {
+        displayed = rows.filter(r => {
+          const orangJoined = (Array.isArray(r.orang_list) ? r.orang_list : []).join(' ').toLowerCase();
+          return (
+            (r.tgl_berangkat && r.tgl_berangkat.includes(q)) ||
+            (r.tgl_kembali && r.tgl_kembali.includes(q)) ||
+            (r.maksud_kegiatan && r.maksud_kegiatan.toLowerCase().includes(q)) ||
+            (r.no_surat && r.no_surat.toLowerCase().includes(q)) ||
+            (r.tempat_tujuan && r.tempat_tujuan.toLowerCase().includes(q)) ||
+            (r.pembuat_nama && r.pembuat_nama.toLowerCase().includes(q)) ||
+            (r.pembuat_username && r.pembuat_username.toLowerCase().includes(q)) ||
+            orangJoined.includes(q)
+          );
+        });
+      }
+
+      if (!displayed.length) {
+        const selMonthName = monthNames[targetMonth] || 'Bulan Ini';
+        container.innerHTML = `
+          <div style="text-align: center; padding: 28px 16px; color: #94a3b8; font-size: 13px;">
+            <div style="font-size: 28px; margin-bottom: 8px; opacity: 0.65;">📋</div>
+            <div style="font-weight: 600; color: #e2e8f0; margin-bottom: 4px;">
+              ${q ? `Tidak ada SPPD yang cocok dengan "${q}"` : `Belum ada SPPD yang dipakai pada ${selMonthName} ${targetYear}`}
+            </div>
+            <div style="font-size: 12px; color: #94a3b8;">
+              SPPD yang disimpan di menu SPPD &amp; LPT akan otomatis tampil di sini beserta tanggal, kegiatan, daftar petugas/pengikut, dan pembuatnya.
+            </div>
+          </div>
+        `;
+        return;
+      }
+
+      const escapeHtml = (s) => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+      const rowsHtml = displayed.map((r, idx) => {
+        const tglText = r.tgl_kembali && r.tgl_kembali !== r.tgl_berangkat
+          ? `${formatShortIndo(r.tgl_berangkat)} – ${formatShortIndo(r.tgl_kembali)}`
+          : formatShortIndo(r.tgl_berangkat);
+
+        const orangList = Array.isArray(r.orang_list) && r.orang_list.length > 0
+          ? r.orang_list
+          : [r.pegawai_nama].filter(Boolean);
+
+        const orangBadges = orangList.map((nama, i) => {
+          const isMain = i === 0;
+          const badgeStyle = isMain
+            ? 'background: rgba(20, 184, 166, 0.16); border: 1px solid rgba(20, 184, 166, 0.35); color: #5eead4;'
+            : 'background: rgba(56, 189, 248, 0.12); border: 1px solid rgba(56, 189, 248, 0.3); color: #bae6fd;';
+          return `<span style="display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 600; ${badgeStyle}">${isMain ? '👤' : '👥'} ${escapeHtml(nama)}</span>`;
+        }).join(' ');
+
+        const pembuatLabel = r.pembuat_nama || r.pembuat_username || 'Petugas';
+        const pembuatUser = r.pembuat_username ? ` (@${r.pembuat_username})` : '';
+
+        return `
+          <tr>
+            <td style="white-space: nowrap; font-weight: 600; color: #f8fafc; font-size: 12.5px;">
+              <div>📅 ${escapeHtml(tglText)}</div>
+              <div style="font-size: 11px; color: #94a3b8; font-weight: 400; margin-top: 2px;">${escapeHtml(r.no_surat || '-')}</div>
+            </td>
+            <td style="min-width: 200px;">
+              <div style="font-weight: 600; color: #ffffff; font-size: 13px;">${escapeHtml(r.maksud_kegiatan || '-')}</div>
+              ${r.tempat_tujuan ? `<div style="font-size: 11.5px; color: #94a3b8; margin-top: 2px;">📍 ${escapeHtml(r.tempat_tujuan)}</div>` : ''}
+            </td>
+            <td style="min-width: 220px;">
+              <div style="display: flex; flex-wrap: wrap; gap: 5px;">${orangBadges}</div>
+            </td>
+            <td style="white-space: nowrap;">
+              <span style="display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; border-radius: 8px; background: rgba(255, 209, 102, 0.12); border: 1px solid rgba(255, 209, 102, 0.3); color: #ffd166; font-size: 12px; font-weight: 600;">
+                ✍️ ${escapeHtml(pembuatLabel)}<span style="opacity: 0.75; font-weight: 400;">${escapeHtml(pembuatUser)}</span>
+              </span>
+            </td>
+          </tr>
+        `;
+      }).join('');
+
+      container.innerHTML = `
+        <div style="overflow-x: auto;">
+          <table class="data-table" style="width: 100%; border-collapse: collapse;">
+            <thead>
+              <tr>
+                <th>Tanggal &amp; No. Surat</th>
+                <th>Kegiatan SPPD</th>
+                <th>Petugas &amp; Pengikut (${displayed.reduce((acc, r) => acc + ((r.orang_list || []).length || 1), 0)} Orang)</th>
+                <th>Pembuat SPPD</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${rowsHtml}
+            </tbody>
+          </table>
+        </div>
+      `;
+    },
+
     async renderBerandaWidget() {
+      this.renderBerandaSppdWidget();
       const container = document.getElementById('berandaTableContainer');
       const selectBulan = document.getElementById('selectBerandaBulan');
       const selectTahun = document.getElementById('selectBerandaTahun');

@@ -113,6 +113,9 @@ CREATE TABLE IF NOT EXISTS sppd_lpt (
   kendala_masalah TEXT,
   saran_tindak_lanjut TEXT,
   foto_dokumentasi TEXT,
+  pengikut_data TEXT DEFAULT '[]',
+  created_by_username TEXT,
+  created_by_nama TEXT,
   created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
   updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
 );
@@ -145,6 +148,7 @@ CREATE TABLE IF NOT EXISTS sppd_templates (
   pengikut_data TEXT,
   lpt_data TEXT,
   dok_data TEXT,
+  created_by_nama TEXT,
   is_favorite INTEGER DEFAULT 0,
   created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
   updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
