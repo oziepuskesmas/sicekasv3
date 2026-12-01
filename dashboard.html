@@ -501,68 +501,20 @@
       <div class="content-body">
         
         <!-- ==========================================================================
-             VIEW 1: BERANDA SICEKAS (SPPD Dispatch & Monthly Availability)
+             VIEW 1: BERANDA SICEKAS (Calendar + List Left, Profile & Controls Right)
              ========================================================================== -->
         <div id="viewBeranda" class="dashboard-view-panel active">
-          <div class="beranda-shell">
+          <div class="beranda-shell beranda-layout-lr">
 
-            <!-- 1. CLEAN COMMAND HEADER -->
-            <header class="beranda-top-bar">
-              <div class="beranda-top-left">
-                <div class="beranda-user-avatar">
-                  <img src="LOGO.png" alt="Avatar Pegawai">
-                  <span class="user-live-indicator" title="Akun Online &amp; Terautentikasi"></span>
-                </div>
-                <div>
-                  <div class="beranda-top-kicker">
-                    <span class="badge-role-tag profile-role">Super Admin • Nutrisionis</span>
-                    <span class="beranda-unit-text">Puskesmas Banjaran Kota</span>
-                  </div>
-                  <h2 class="beranda-greeting">
-                    Selamat datang, <span class="profile-name highlight-name">Mochamad Fauzie, S.Gz</span>
-                  </h2>
-                </div>
-              </div>
+            <!-- LEFT STAGE: KALENDER + DAFTAR SPPD -->
+            <section class="beranda-left-stage" id="berandaSppdUsageCard">
 
-              <div class="beranda-top-right">
-                <div class="beranda-inline-kpis">
-                  <div class="beranda-inline-kpi">
-                    <span class="kpi-num sky" id="berandaStatSppdCount">0 SPPD</span>
-                    <span class="kpi-lbl">Terpakai bulan ini</span>
-                  </div>
-                  <div class="beranda-kpi-sep"></div>
-                  <div class="beranda-inline-kpi">
-                    <span class="kpi-num teal" id="berandaStatSppdPeopleCount">0 Orang</span>
-                    <span class="kpi-lbl">Petugas bertugas</span>
-                  </div>
-                </div>
-
-                <div class="beranda-top-actions">
-                  <button type="button" class="beranda-primary-cta" onclick="window.switchView('sppd-lpt');" title="Buat SPPD Baru">
-                    <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
-                    <span>Buat SPPD</span>
-                  </button>
-                  <button type="button" class="btn-hero-action" id="btnHeroKelolaAkun" title="Kelola Akun Pegawai (Admin)">
-                    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle></svg>
-                    <span>Akun</span>
-                  </button>
-                  <button type="button" class="btn-hero-action" id="btnChangePassword" title="Ganti Password">
-                    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>
-                    <span>Sandi</span>
-                  </button>
-                </div>
-              </div>
-            </header>
-
-            <!-- 2. MAIN SPPD WORKSPACE: CALENDAR (LEFT) + DISPATCH CARDS (RIGHT) -->
-            <section class="beranda-dispatch-grid" id="berandaSppdUsageCard">
-
-              <!-- LEFT: MINI CALENDAR OF USED SPPD DATES -->
+              <!-- MINI CALENDAR OF USED SPPD DATES -->
               <div class="beranda-cal-panel">
                 <div class="beranda-cal-panel-head">
                   <div>
                     <h3 class="beranda-section-title">Kalender Pemakaian SPPD</h3>
-                    <p class="beranda-section-sub">Klik tanggal untuk memfilter daftar di samping</p>
+                    <p class="beranda-section-sub">Klik tanggal untuk memfilter daftar</p>
                   </div>
                   <button type="button" class="btn-beranda-today" id="btnBerandaBulanIni" title="Kembali ke Bulan Ini">Bulan Ini</button>
                 </div>
@@ -600,13 +552,13 @@
                 </div>
 
                 <div class="beranda-mini-cal-legend">
-                  <span><i class="dot-used"></i> Tanggal ada SPPD</span>
+                  <span><i class="dot-used"></i> Ada SPPD</span>
                   <span><i class="dot-today"></i> Hari ini</span>
-                  <button type="button" id="btnClearSppdDateFilter" class="btn-clear-date-filter" style="display: none;">Tampilkan semua tanggal</button>
+                  <button type="button" id="btnClearSppdDateFilter" class="btn-clear-date-filter" style="display: none;">Semua tanggal</button>
                 </div>
               </div>
 
-              <!-- RIGHT: SPPD DISPATCH CARDS -->
+              <!-- SPPD DISPATCH CARDS -->
               <div class="beranda-feed-panel">
                 <div class="beranda-feed-head">
                   <div>
@@ -631,6 +583,54 @@
               </div>
 
             </section>
+
+            <!-- RIGHT RAIL: PROFIL, RINGKASAN & AKSI -->
+            <aside class="beranda-right-rail">
+              <div class="beranda-rail-card">
+                <div class="beranda-rail-profile">
+                  <div class="beranda-user-avatar">
+                    <img src="LOGO.png" alt="Avatar Pegawai">
+                    <span class="user-live-indicator" title="Akun Online &amp; Terautentikasi"></span>
+                  </div>
+                  <div class="beranda-rail-identity">
+                    <span class="badge-role-tag profile-role">Super Admin • Nutrisionis</span>
+                    <h2 class="beranda-greeting">
+                      <span class="profile-name highlight-name">Mochamad Fauzie, S.Gz</span>
+                    </h2>
+                    <span class="beranda-unit-text">Puskesmas Banjaran Kota</span>
+                  </div>
+                </div>
+
+                <div class="beranda-rail-kpis">
+                  <div class="beranda-rail-kpi is-sky">
+                    <span class="kpi-num sky" id="berandaStatSppdCount">0 SPPD</span>
+                    <span class="kpi-lbl">Terpakai bulan ini</span>
+                  </div>
+                  <div class="beranda-rail-kpi is-teal">
+                    <span class="kpi-num teal" id="berandaStatSppdPeopleCount">0 Orang</span>
+                    <span class="kpi-lbl">Petugas bertugas</span>
+                  </div>
+                </div>
+
+                <div class="beranda-rail-actions">
+                  <button type="button" class="beranda-primary-cta beranda-cta-full" onclick="window.switchView('sppd-lpt');" title="Buat SPPD Baru">
+                    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+                    <span>Buat SPPD Baru</span>
+                  </button>
+                  <div class="beranda-rail-sub-actions">
+                    <button type="button" class="btn-hero-action" id="btnHeroKelolaAkun" title="Kelola Akun Pegawai (Admin)">
+                      <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle></svg>
+                      <span>Akun</span>
+                    </button>
+                    <button type="button" class="btn-hero-action" id="btnChangePassword" title="Ganti Password">
+                      <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>
+                      <span>Sandi</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </aside>
+
           </div>
         </div>
 
