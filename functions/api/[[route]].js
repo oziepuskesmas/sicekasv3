@@ -1067,10 +1067,75 @@ async function handleApiRequest(request, env, ctx) {
       return jsonResponse({ success: true, total: parsed.length, data: parsed });
     }
 
+    // Helper: Verify POA write/delete permissions against D1 users table
+    const authorizePoaActor = async (actor, targets = []) => {
+      if (!actor || (!actor.username && !actor.nip && !actor.nama)) {
+        return { allowed: true };
+      }
+      const aUser = String(actor.username || '').trim().toLowerCase();
+      const aNip = String(actor.nip || '').trim();
+      const aNipClean = aNip.replace(/[^a-zA-Z0-9]/g, '').toLowerCase();
+      const aNama = String(actor.nama || '').trim().toLowerCase();
+
+      let dbUser = null;
+      try {
+        if (aUser) {
+          dbUser = await db.prepare('SELECT username, nip, nama, role FROM users WHERE LOWER(username) = ? LIMIT 1').bind(aUser).first();
+        }
+        if (!dbUser && aNip && aNip !== '-') {
+          dbUser = await db.prepare('SELECT username, nip, nama, role FROM users WHERE nip = ? LIMIT 1').bind(aNip).first();
+        }
+        if (!dbUser && aNama) {
+          dbUser = await db.prepare('SELECT username, nip, nama, role FROM users WHERE LOWER(nama) = ? LIMIT 1').bind(aNama).first();
+        }
+      } catch (e) {}
+
+      if (!dbUser) {
+        const seedMatch = OFFICIAL_39_USERS.find(u =>
+          (aUser && u[1].toLowerCase() === aUser) ||
+          (aNip && aNip !== '-' && u[3] === aNip) ||
+          (aNama && u[5].toLowerCase() === aNama)
+        );
+        if (seedMatch) {
+          dbUser = { username: seedMatch[1], nip: seedMatch[3], nama: seedMatch[5], role: seedMatch[8] };
+        }
+      }
+
+      if (!dbUser) {
+        return { allowed: false, error: 'Akses Ditolak: Akun petugas tidak terverifikasi.' };
+      }
+
+      const roleLower = String(dbUser.role || '').toLowerCase();
+      const unameLower = String(dbUser.username || '').toLowerCase();
+      if (roleLower.includes('admin') || unameLower === 'ozie' || unameLower === 'admin') {
+        return { allowed: true };
+      }
+
+      const cleanTitle = (s) => String(s || '').toLowerCase().replace(/^\d+\.\s*/, '').split('(')[0].replace(/^(dr\.|drg\.|h\.|hj\.)\s*/i, '').trim();
+      const uNipClean = String(dbUser.nip || '').replace(/[^a-zA-Z0-9]/g, '').toLowerCase();
+      const uNamaClean = cleanTitle(dbUser.nama);
+
+      for (const t of targets) {
+        const tNipClean = String(t.nip || '').replace(/[^a-zA-Z0-9]/g, '').toLowerCase();
+        const tNamaClean = cleanTitle(t.nama);
+        const nipMatch = (uNipClean && uNipClean !== '-' && String(dbUser.nip || '').trim() !== '-' && tNipClean && tNipClean === uNipClean);
+        const namaMatch = (uNamaClean && tNamaClean && (tNamaClean === uNamaClean || tNamaClean.includes(uNamaClean) || uNamaClean.includes(tNamaClean)));
+        if (!nipMatch && !namaMatch) {
+          return { allowed: false, error: 'Akses Ditolak: Pengguna non-Admin hanya dapat mengisi atau mengubah POA milik sendiri!' };
+        }
+      }
+      return { allowed: true };
+    };
+
     if (pathname === '/api/poa/save' && method === 'POST') {
       const item = await request.json();
       const cleanNip = (item.petugas_nip || item.nip || '').trim();
       const cleanNama = (item.petugas_nama || item.nama || '').trim();
+
+      const authRes = await authorizePoaActor(item.actor, [{ nip: cleanNip, nama: cleanNama }]);
+      if (!authRes.allowed) {
+        return jsonResponse({ success: false, error: authRes.error }, 403);
+      }
       const nipIdentifier = (cleanNip || cleanNama || 'user').replace(/[^a-zA-Z0-9]/g, '');
       const id = item.id || `poa-${item.tanggal || Date.now()}-${nipIdentifier}`;
       
@@ -1177,6 +1242,25 @@ async function handleApiRequest(request, env, ctx) {
       const body = await request.json();
       const items = Array.isArray(body.items) ? body.items : (Array.isArray(body) ? body : []);
       const deletedIds = Array.isArray(body.deletedIds) ? body.deletedIds : [];
+
+      const targets = items.map(it => ({
+        nip: (it.petugas_nip || it.nip || '').trim(),
+        nama: (it.petugas_nama || it.nama || '').trim()
+      }));
+      for (const delId of deletedIds) {
+        if (delId) {
+          try {
+            const existingRow = await db.prepare('SELECT petugas_nip, petugas_nama FROM poa_bulanan WHERE id = ? LIMIT 1').bind(delId).first();
+            if (existingRow) {
+              targets.push({ nip: existingRow.petugas_nip || '', nama: existingRow.petugas_nama || '' });
+            }
+          } catch (e) {}
+        }
+      }
+      const authRes = await authorizePoaActor(body.actor, targets);
+      if (!authRes.allowed) {
+        return jsonResponse({ success: false, error: authRes.error }, 403);
+      }
 
       // Auto-migration
       try {
@@ -1301,11 +1385,21 @@ async function handleApiRequest(request, env, ctx) {
 
     if (pathname === '/api/poa/delete' && (method === 'DELETE' || method === 'POST')) {
       const body = await request.json();
-      const { id } = body;
+      const { id, actor } = body;
 
       if (!id) {
         return jsonResponse({ success: false, error: 'ID POA wajib disertakan!' }, 400);
       }
+
+      try {
+        const existingRow = await db.prepare('SELECT petugas_nip, petugas_nama FROM poa_bulanan WHERE id = ? LIMIT 1').bind(id).first();
+        if (existingRow) {
+          const authRes = await authorizePoaActor(actor, [{ nip: existingRow.petugas_nip || '', nama: existingRow.petugas_nama || '' }]);
+          if (!authRes.allowed) {
+            return jsonResponse({ success: false, error: authRes.error }, 403);
+          }
+        }
+      } catch (e) {}
 
       await db.prepare('DELETE FROM poa_bulanan WHERE id = ?').bind(id).run();
       return jsonResponse({ success: true, message: `Data POA [${id}] berhasil dihapus dari Cloudflare D1 Database.` });

@@ -1240,10 +1240,15 @@ document.addEventListener('DOMContentLoaded', () => {
 
     async savePoa(item) {
       try {
+        const u = window.CURRENT_USER || (typeof CURRENT_USER !== 'undefined' ? CURRENT_USER : null);
+        const payload = {
+          ...item,
+          actor: u ? { username: u.username || '', nip: u.nip || '', nama: u.nama || '' } : null
+        };
         const res = await fetch('/api/poa/save', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(item)
+          body: JSON.stringify(payload)
         });
         const json = await res.json().catch(() => ({}));
         if (res.ok && json.success !== false) {
@@ -1258,10 +1263,12 @@ document.addEventListener('DOMContentLoaded', () => {
 
     async savePoaBatch(items, deletedIds = []) {
       try {
+        const u = window.CURRENT_USER || (typeof CURRENT_USER !== 'undefined' ? CURRENT_USER : null);
+        const actor = u ? { username: u.username || '', nip: u.nip || '', nama: u.nama || '' } : null;
         const res = await fetch('/api/poa/save-batch', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ items, deletedIds })
+          body: JSON.stringify({ items, deletedIds, actor })
         });
         const json = await res.json().catch(() => ({}));
         if (res.ok && json.success !== false) {
@@ -1276,10 +1283,12 @@ document.addEventListener('DOMContentLoaded', () => {
 
     async deletePoa(id) {
       try {
+        const u = window.CURRENT_USER || (typeof CURRENT_USER !== 'undefined' ? CURRENT_USER : null);
+        const actor = u ? { username: u.username || '', nip: u.nip || '', nama: u.nama || '' } : null;
         const res = await fetch('/api/poa/delete', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ id })
+          body: JSON.stringify({ id, actor })
         });
         const json = await res.json().catch(() => ({}));
         if (res.ok && json.success !== false) {
@@ -1697,7 +1706,12 @@ document.addEventListener('DOMContentLoaded', () => {
       return;
     }
     const currentUser = JSON.parse(rawCurrentUser);
-    window.CURRENT_USER = currentUser;
+    if (currentUser && typeof CURRENT_USER !== 'undefined') {
+      Object.assign(CURRENT_USER, currentUser);
+      window.CURRENT_USER = CURRENT_USER;
+    } else {
+      window.CURRENT_USER = currentUser;
+    }
     if (currentUser) {
       const profileNameEls = document.querySelectorAll('.profile-name, .popover-user-info h4');
       const profileRoleEls = document.querySelectorAll('.profile-role');
@@ -1899,9 +1913,13 @@ document.addEventListener('DOMContentLoaded', () => {
       if (topbarTitle) topbarTitle.textContent = 'POA Bulanan';
       if (topbarSubtitle) topbarSubtitle.textContent = 'Plan of Action — Rencana kegiatan bulanan petugas Puskesmas Banjaran Kota';
       if (typeof renderPoaCalendar === 'function') {
-        const selM = parseInt(document.getElementById('poaSelectMonth')?.value || '8', 10);
-        const selY = parseInt(document.getElementById('poaSelectYear')?.value || '2026', 10);
-        const selO = (typeof getPoaOfficerName === 'function') ? getPoaOfficerName() : 'Mochamad Fauzie, S.Gz';
+        const poaSelEl = document.getElementById('poaSelectOfficer');
+        if (poaSelEl && poaSelEl.dataset.userSelected !== 'true' && typeof selectLoggedInPoaOfficer === 'function') {
+          selectLoggedInPoaOfficer(false);
+        }
+        const selM = parseInt(document.getElementById('poaSelectMonth')?.value || String(new Date().getMonth() + 1), 10);
+        const selY = parseInt(document.getElementById('poaSelectYear')?.value || String(new Date().getFullYear()), 10);
+        const selO = (typeof getPoaOfficerName === 'function') ? getPoaOfficerName() : (window.CURRENT_USER?.nama || 'Mochamad Fauzie, S.Gz');
         renderPoaCalendar(selM, selY, selO);
       }
     } else if (targetView === 'tppol-jaspel') {
@@ -2371,24 +2389,33 @@ document.addEventListener('DOMContentLoaded', () => {
   const findPoaOfficer = (searchNameOrNip) => {
     const list = window.DAFTAR_PEGAWAI || DAFTAR_PEGAWAI || [];
     if (!searchNameOrNip) return (typeof CURRENT_USER !== 'undefined' ? CURRENT_USER : (list[27] || {}));
-    const sClean = String(searchNameOrNip).toLowerCase().replace(/^(dr\.|drg\.|h\.|hj\.)\s*/i, '').trim();
+    const sRaw = String(searchNameOrNip).trim();
+    const sLower = sRaw.toLowerCase();
+    const sClean = sLower.replace(/^\d+\.\s*/, '').split('(')[0].replace(/^(dr\.|drg\.|h\.|hj\.)\s*/i, '').trim();
+    const sNipClean = sRaw.replace(/[\s.]+/g, '');
 
-    // 1. Direct match on NIP
-    const byNip = list.find(p => p.nip && String(p.nip).replace(/[\s.]+/g, '') === String(searchNameOrNip).replace(/[\s.]+/g, ''));
-    if (byNip) return byNip;
+    // 1. Direct match on NIP (ignore placeholder '-')
+    if (sNipClean && sNipClean !== '-') {
+      const byNip = list.find(p => p.nip && String(p.nip).trim() !== '-' && String(p.nip).replace(/[\s.]+/g, '') === sNipClean);
+      if (byNip) return byNip;
+    }
 
-    // 2. Direct match on nama
-    const byNama = list.find(p => p.nama && p.nama.toLowerCase() === String(searchNameOrNip).toLowerCase());
+    // 2. Direct match on username
+    const byUsername = list.find(p => p.username && p.username.toLowerCase() === sLower);
+    if (byUsername) return byUsername;
+
+    // 3. Direct match on nama
+    const byNama = list.find(p => p.nama && p.nama.toLowerCase() === sLower);
     if (byNama) return byNama;
 
-    // 3. Fuzzy match
+    // 4. Fuzzy match on cleaned name
     const byFuzzy = list.find(p => {
       const pClean = (p.nama || '').toLowerCase().replace(/^(dr\.|drg\.|h\.|hj\.)\s*/i, '').trim();
-      return pClean.includes(sClean) || sClean.includes(pClean);
+      return pClean && sClean && (pClean === sClean || pClean.includes(sClean) || sClean.includes(pClean));
     });
     if (byFuzzy) return byFuzzy;
 
-    // 4. Fallback to CURRENT_USER
+    // 5. Fallback to CURRENT_USER
     return (typeof CURRENT_USER !== 'undefined' ? CURRENT_USER : (list[27] || {}));
   };
 
@@ -2476,24 +2503,137 @@ document.addEventListener('DOMContentLoaded', () => {
     return `${year}-${mm}-${dd}`;
   };
 
-  const getPoaOfficerName = () => {
-    if (!poaSelectOfficer || poaSelectOfficer.selectedIndex < 0) {
-      return (typeof CURRENT_USER !== 'undefined' && CURRENT_USER.nama) ? CURRENT_USER.nama : 'Mochamad Fauzie, S.Gz';
+  const singleModalSubtitle = document.getElementById('singleModalSubtitle');
+  const btnSaveSingle = document.getElementById('btnSaveSingle');
+  const poaReadOnlyBanner = document.getElementById('poaReadOnlyBanner');
+  const poaReadOnlyDesc = document.getElementById('poaReadOnlyDesc');
+  const btnPoaBackToMine = document.getElementById('btnPoaBackToMine');
+  const poaLegendOfficerInfo = document.getElementById('poaLegendOfficerInfo');
+  const poaCalendarWrapper = document.querySelector('.poa-calendar-wrapper');
+
+  const isPoaAdmin = () => {
+    const u = window.CURRENT_USER || (typeof CURRENT_USER !== 'undefined' ? CURRENT_USER : null);
+    if (!u) return false;
+    const r = String(u.role || '').toLowerCase().trim();
+    const uname = String(u.username || '').toLowerCase().trim();
+    return r === 'admin' || r === 'super admin' || r.includes('admin') || uname === 'ozie' || uname === 'admin';
+  };
+
+  const isSameOfficerAsCurrentUser = (officerName) => {
+    const u = window.CURRENT_USER || (typeof CURRENT_USER !== 'undefined' ? CURRENT_USER : null);
+    if (!u) return false;
+    if (!officerName) return true;
+
+    const cleanName = (s) => String(s || '').toLowerCase().replace(/^\d+\.\s*/, '').split('(')[0].replace(/^(dr\.|drg\.|h\.|hj\.)\s*/i, '').trim();
+    const uNip = String(u.nip || '').replace(/[\s.]+/g, '').toLowerCase();
+    const uUser = String(u.username || '').trim().toLowerCase();
+    const uNama = String(u.nama || '').trim().toLowerCase();
+
+    const targetObj = findPoaOfficer(officerName);
+    const tNip = String(targetObj?.nip || '').replace(/[\s.]+/g, '').toLowerCase();
+    const tUser = String(targetObj?.username || '').trim().toLowerCase();
+    const tNama = String(targetObj?.nama || officerName || '').trim().toLowerCase();
+
+    if (uNip && uNip !== '-' && tNip && tNip !== '-' && uNip === tNip) return true;
+    if (uUser && tUser && uUser === tUser) return true;
+    if (uNama && tNama && uNama === tNama) return true;
+
+    const uClean = cleanName(uNama);
+    const tClean = cleanName(tNama);
+    if (uClean && tClean && uClean === tClean) return true;
+    return false;
+  };
+
+  const canEditPoaOfficer = (officerName) => {
+    if (isPoaAdmin()) return true;
+    return isSameOfficerAsCurrentUser(officerName);
+  };
+
+  const applyPoaReadOnlyUi = (officerName) => {
+    const editable = canEditPoaOfficer(officerName);
+    const officerObj = findPoaOfficer(officerName);
+    const displayNama = officerObj?.nama || officerName || (CURRENT_USER?.nama || '-');
+    const displayJab = officerObj?.jabatan || (isSameOfficerAsCurrentUser(displayNama) ? CURRENT_USER?.jabatan : '') || '-';
+    const displayRole = officerObj?.role || (isSameOfficerAsCurrentUser(displayNama) ? CURRENT_USER?.role : '') || '';
+
+    if (btnIsiSekaligus) {
+      btnIsiSekaligus.style.display = editable ? 'inline-flex' : 'none';
     }
-    const val = poaSelectOfficer.value;
-    if (val && val.trim() && isNaN(Number(val))) {
-      return val.trim();
+    if (poaReadOnlyBanner) {
+      poaReadOnlyBanner.style.display = editable ? 'none' : 'flex';
+    }
+    if (poaReadOnlyDesc && !editable) {
+      poaReadOnlyDesc.innerHTML = `Anda sedang melihat POA milik <strong>${displayNama}</strong>. Pengguna non-Admin hanya dapat mengisi/mengedit POA milik sendiri.`;
+    }
+    if (poaCalendarWrapper) {
+      poaCalendarWrapper.classList.toggle('is-readonly', !editable);
+    }
+    if (poaLegendOfficerInfo) {
+      const roleSuffix = displayRole ? ` / ${displayRole}` : '';
+      const modeBadge = editable ? '' : ' <span style="color:#d97706;font-weight:700;">(Read-Only)</span>';
+      poaLegendOfficerInfo.innerHTML = `<span>Petugas: <strong>${displayNama}</strong> (${displayJab}${roleSuffix})${modeBadge}</span>`;
+    }
+    return editable;
+  };
+
+  const getPoaOfficerName = () => {
+    const fallbackName = (window.CURRENT_USER && window.CURRENT_USER.nama)
+      ? window.CURRENT_USER.nama
+      : ((typeof CURRENT_USER !== 'undefined' && CURRENT_USER.nama) ? CURRENT_USER.nama : 'Mochamad Fauzie, S.Gz');
+    if (!poaSelectOfficer || poaSelectOfficer.selectedIndex < 0) {
+      return fallbackName;
+    }
+    const val = (poaSelectOfficer.value || '').trim();
+    if (val && isNaN(Number(val))) {
+      return val;
     }
     const opt = poaSelectOfficer.options[poaSelectOfficer.selectedIndex];
-    if (opt) {
-      return opt.text.split('(')[0].replace(/^\d+\.\s*/, '').trim();
+    if (opt && opt.value) {
+      return opt.text.split('(')[0].replace(/^\d+\.\s*/, '').trim() || fallbackName;
     }
-    return (typeof CURRENT_USER !== 'undefined' && CURRENT_USER.nama) ? CURRENT_USER.nama : 'Mochamad Fauzie, S.Gz';
+    return fallbackName;
   };
+
+  const selectLoggedInPoaOfficer = (shouldRender = false) => {
+    if (!poaSelectOfficer) return;
+    const u = window.CURRENT_USER || (typeof CURRENT_USER !== 'undefined' ? CURRENT_USER : null);
+    if (!u) return;
+
+    const opts = Array.from(poaSelectOfficer.options || []);
+    let targetVal = '';
+    const matchedOpt = opts.find(o => o.value && isSameOfficerAsCurrentUser(o.value));
+    if (matchedOpt) {
+      targetVal = matchedOpt.value;
+    } else if (u.nama) {
+      targetVal = u.nama;
+    }
+
+    if (targetVal) {
+      delete poaSelectOfficer.dataset.userSelected;
+      poaSelectOfficer.value = targetVal;
+      if (window.SearchableSelect && window.SearchableSelect.instances) {
+        const inst = window.SearchableSelect.instances.get(poaSelectOfficer);
+        if (inst && typeof inst.sync === 'function') inst.sync();
+      }
+      if (shouldRender && typeof renderPoaCalendar === 'function') {
+        const selectedMonth = parseInt(poaSelectMonth ? poaSelectMonth.value : String(new Date().getMonth() + 1), 10);
+        const selectedYear = parseInt(poaSelectYear ? poaSelectYear.value : String(new Date().getFullYear()), 10);
+        renderPoaCalendar(selectedMonth, selectedYear, targetVal);
+      }
+    }
+  };
+
+  if (btnPoaBackToMine) {
+    btnPoaBackToMine.addEventListener('click', () => {
+      selectLoggedInPoaOfficer(true);
+    });
+  }
 
   // Render Full Calendar (Connected directly to Cloudflare D1)
   const renderPoaCalendar = async (month, year, officerName) => {
     if (!poaCalendarGrid) return;
+
+    const editable = applyPoaReadOnlyUi(officerName);
 
     // Fetch and synchronize strictly from Cloudflare D1
     await syncPoaFromCloud(month, year, officerName);
@@ -2578,7 +2718,9 @@ document.addEventListener('DOMContentLoaded', () => {
       let taskHtml = '';
       if (currentTask || currentDesc) {
         const isHighlight = isToday ? 'highlight' : '';
-        const titleTooltip = currentDesc ? `${currentTask} (${currentDesc})` : currentTask;
+        const titleTooltip = editable
+          ? (currentDesc ? `${currentTask} (${currentDesc})` : currentTask)
+          : `Mode Read-Only — Klik untuk lihat detail: ${currentTask}`;
         taskHtml = `
           <div class="poa-task-badge ${isHighlight}" title="${titleTooltip}">
             ${currentTask ? `<div class="poa-task-title">${currentTask}</div>` : ''}
@@ -2588,7 +2730,9 @@ document.addEventListener('DOMContentLoaded', () => {
       }
 
       const activitiesDiv = `<div class="cell-activities">${taskHtml}</div>`;
-      const addBtn = `<button class="btn-cell-add" title="Tambah / Edit Kegiatan" data-date="${day} ${monthName} ${year} (${dayName})" data-key="${dateKey}">+</button>`;
+      const addBtn = editable
+        ? `<button class="btn-cell-add" title="Tambah / Edit Kegiatan" data-date="${day} ${monthName} ${year} (${dayName})" data-key="${dateKey}">+</button>`
+        : '';
 
       cell.innerHTML = cellTop + activitiesDiv + addBtn;
       poaCalendarGrid.appendChild(cell);
@@ -2607,22 +2751,24 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     // Re-attach interactive listeners
-    attachCalendarCellListeners(monthName, year);
+    attachCalendarCellListeners(monthName, year, editable);
   };
 
   // Attach Event Listeners to Calendar Cells
-  const attachCalendarCellListeners = (monthName, year) => {
-    // Click on '+' add button
-    document.querySelectorAll('.btn-cell-add').forEach(btn => {
-      btn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        const dateKey = btn.getAttribute('data-key');
-        const dateDisplayStr = btn.getAttribute('data-date');
-        openSingleActivityModal(dateKey, dateDisplayStr);
+  const attachCalendarCellListeners = (monthName, year, editable = true) => {
+    // Click on '+' add button (only when editable)
+    if (editable) {
+      document.querySelectorAll('.btn-cell-add').forEach(btn => {
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const dateKey = btn.getAttribute('data-key');
+          const dateDisplayStr = btn.getAttribute('data-date');
+          openSingleActivityModal(dateKey, dateDisplayStr);
+        });
       });
-    });
+    }
 
-    // Click on task badge to edit
+    // Click on task badge to edit (if editable) or inspect (if read-only)
     document.querySelectorAll('.poa-task-badge').forEach(badge => {
       badge.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -2639,16 +2785,47 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   };
 
-  // Open Single Activity Modal
+  // Open Single Activity Modal (Read-only aware)
   const openSingleActivityModal = (dateKey, dateDisplayStr, currentText = '', currentDesc = '') => {
-    currentActiveDateKey = dateKey;
+    const officerText = getPoaOfficerName();
+    const editable = canEditPoaOfficer(officerText);
+
     const taskData = poaActivitiesState[dateKey];
     const initialText = currentText || (typeof taskData === 'object' ? taskData.kegiatan : taskData) || '';
     const initialDesc = currentDesc || (typeof taskData === 'object' ? taskData.keterangan : '') || '';
 
-    if (singleModalDateTitle) singleModalDateTitle.textContent = `📅 ${dateDisplayStr}`;
-    if (activityInput) activityInput.value = initialText;
-    if (activityDesc) activityDesc.value = initialDesc;
+    if (!editable && !initialText && !initialDesc) {
+      if (typeof showToast === 'function') {
+        showToast('🔒 Mode Read-Only: Anda hanya dapat mengisi POA milik Anda sendiri.', 'warn');
+      }
+      return;
+    }
+
+    currentActiveDateKey = dateKey;
+    if (singleModalDateTitle) {
+      singleModalDateTitle.textContent = editable ? `📅 ${dateDisplayStr}` : `👁️ ${dateDisplayStr} (Read-Only)`;
+    }
+    if (singleModalSubtitle) {
+      singleModalSubtitle.textContent = editable
+        ? 'Tambah atau edit rencana kegiatan POA harian'
+        : `Mode Lihat Saja — POA milik ${officerText}`;
+    }
+    if (activityInput) {
+      activityInput.value = initialText;
+      activityInput.readOnly = !editable;
+      activityInput.disabled = !editable;
+    }
+    if (activityDesc) {
+      activityDesc.value = initialDesc;
+      activityDesc.readOnly = !editable;
+      activityDesc.disabled = !editable;
+    }
+    if (btnSaveSingle) {
+      btnSaveSingle.style.display = editable ? '' : 'none';
+    }
+    if (btnCancelSingle) {
+      btnCancelSingle.textContent = editable ? 'Batal' : 'Tutup';
+    }
     if (singleActivityModal) singleActivityModal.classList.add('active');
   };
 
@@ -2670,11 +2847,19 @@ document.addEventListener('DOMContentLoaded', () => {
   if (singleActivityForm) {
     singleActivityForm.addEventListener('submit', async (e) => {
       e.preventDefault();
+      const officerText = getPoaOfficerName();
+      if (!canEditPoaOfficer(officerText)) {
+        if (typeof showToast === 'function') {
+          showToast('⛔ Akses Ditolak: Anda hanya dapat mengisi atau mengubah POA milik Anda sendiri!', 'error');
+        }
+        closeSingleActivityModal();
+        return;
+      }
+
       const val = activityInput.value.trim();
       const ketVal = activityDesc ? activityDesc.value.trim() : '';
       const selectedMonth = parseInt(poaSelectMonth ? poaSelectMonth.value : String(new Date().getMonth() + 1), 10);
       const selectedYear = parseInt(poaSelectYear ? poaSelectYear.value : String(new Date().getFullYear()), 10);
-      const officerText = getPoaOfficerName();
       const officerObj = findPoaOfficer(officerText);
 
       if (currentActiveDateKey) {
@@ -2781,6 +2966,12 @@ document.addEventListener('DOMContentLoaded', () => {
     const selectedMonth = parseInt(poaSelectMonth ? poaSelectMonth.value : String(new Date().getMonth() + 1), 10);
     const selectedYear = parseInt(poaSelectYear ? poaSelectYear.value : String(new Date().getFullYear()), 10);
     const officerText = getPoaOfficerName();
+    if (!canEditPoaOfficer(officerText)) {
+      if (typeof showToast === 'function') {
+        showToast('⛔ Mode Read-Only: Anda hanya dapat mengisi POA milik Anda sendiri!', 'error');
+      }
+      return;
+    }
     if (bulkModalTitle) {
       bulkModalTitle.textContent = `📝 Isi POA ${MONTH_NAMES[selectedMonth - 1]} ${selectedYear} Sekaligus`;
     }
@@ -2808,7 +2999,16 @@ document.addEventListener('DOMContentLoaded', () => {
   if (bulkActivityForm) {
     bulkActivityForm.addEventListener('submit', async (e) => {
       e.preventDefault();
-      
+
+      const officerText = getPoaOfficerName();
+      if (!canEditPoaOfficer(officerText)) {
+        if (typeof showToast === 'function') {
+          showToast('⛔ Akses Ditolak: Anda hanya dapat mengisi atau mengubah POA milik Anda sendiri!', 'error');
+        }
+        closeBulkModalFunc();
+        return;
+      }
+
       const submitBtn = bulkActivityForm.querySelector('button[type="submit"]');
       const origBtnText = submitBtn ? submitBtn.innerHTML : '';
       if (submitBtn) {
@@ -2818,7 +3018,6 @@ document.addEventListener('DOMContentLoaded', () => {
 
       const selectedMonth = parseInt(poaSelectMonth ? poaSelectMonth.value : String(new Date().getMonth() + 1), 10);
       const selectedYear = parseInt(poaSelectYear ? poaSelectYear.value : String(new Date().getFullYear()), 10);
-      const officerText = getPoaOfficerName();
       const officerObj = findPoaOfficer(officerText);
 
       const cleanNip = (officerObj.nip || '').replace(/[^a-zA-Z0-9]/g, '');
@@ -2935,6 +3134,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   if (poaSelectOfficer) {
     poaSelectOfficer.addEventListener('change', () => {
+      poaSelectOfficer.dataset.userSelected = 'true';
       const selectedMonth = parseInt(poaSelectMonth.value, 10);
       const selectedYear = parseInt(poaSelectYear.value, 10);
       const officerText = getPoaOfficerName();
@@ -2952,18 +3152,9 @@ document.addEventListener('DOMContentLoaded', () => {
     const firstDayOfWeek = new Date(year, monthIndex, 1).getDay();
     const startOffset = (firstDayOfWeek === 0 ? 6 : firstDayOfWeek - 1);
 
-    let officerJabatan = 'Nutrisionis';
-    let officerRole = 'Super Admin';
-    if (typeof ALL_PETUGAS !== 'undefined' && Array.isArray(ALL_PETUGAS)) {
-      const found = ALL_PETUGAS.find(p => p.nama === officerName || (p.nama && p.nama.includes(officerName)));
-      if (found) {
-        officerJabatan = found.jabatan || officerJabatan;
-        officerRole = found.role || officerRole;
-      }
-    } else if (officerName === CURRENT_USER.nama) {
-      officerJabatan = CURRENT_USER.jabatan || officerJabatan;
-      officerRole = CURRENT_USER.role || officerRole;
-    }
+    const foundOfficer = findPoaOfficer(officerName);
+    let officerJabatan = (foundOfficer && foundOfficer.jabatan) || (isSameOfficerAsCurrentUser(officerName) ? CURRENT_USER.jabatan : '') || 'Petugas Puskesmas';
+    let officerRole = (foundOfficer && foundOfficer.role) || (isSameOfficerAsCurrentUser(officerName) ? CURRENT_USER.role : '') || 'Petugas Puskesmas';
 
     const now = new Date();
     const currentRealYear = now.getFullYear();
@@ -3474,6 +3665,17 @@ document.addEventListener('DOMContentLoaded', () => {
   }
   if (poaSelectYear) {
     poaSelectYear.value = String(realCurrentYear);
+  }
+  if (poaSelectOfficer && Array.isArray(DAFTAR_PEGAWAI)) {
+    let initPoaHtml = '';
+    DAFTAR_PEGAWAI.forEach((p, idx) => {
+      const no = p.no_urut || p.no || idx + 1;
+      const jab = p.jabatan || '-';
+      const isMe = isSameOfficerAsCurrentUser(p.nama) || (window.CURRENT_USER && p.username && window.CURRENT_USER.username && p.username.toLowerCase() === window.CURRENT_USER.username.toLowerCase());
+      initPoaHtml += `<option value="${p.nama}" ${isMe ? 'selected' : ''}>${no}. ${p.nama} (${jab}${isMe ? ' / Anda' : ''})</option>`;
+    });
+    poaSelectOfficer.innerHTML = initPoaHtml;
+    selectLoggedInPoaOfficer(false);
   }
   const initialMonth = parseInt(poaSelectMonth ? poaSelectMonth.value : String(realCurrentMonth), 10);
   const initialYear = parseInt(poaSelectYear ? poaSelectYear.value : String(realCurrentYear), 10);
@@ -5757,16 +5959,36 @@ document.addEventListener('DOMContentLoaded', () => {
     // 5. poaSelectOfficer (POA Bulanan)
     const poaSel = document.getElementById('poaSelectOfficer');
     if (poaSel) {
-      const curVal = poaSel.value;
+      const prevVal = poaSel.value;
+      const userPicked = poaSel.dataset.userSelected === 'true';
+      const u = window.CURRENT_USER || (typeof CURRENT_USER !== 'undefined' ? CURRENT_USER : null);
+      const uNip = String(u?.nip || '').replace(/[\s.]+/g, '').toLowerCase();
+      const uUser = String(u?.username || '').trim().toLowerCase();
+      const uNama = String(u?.nama || '').trim().toLowerCase();
+
       let html = '';
       list.forEach((p, idx) => {
         const no = p.no_urut || p.no || idx + 1;
         const jab = p.jabatan || '-';
-        const isMe = (window.CURRENT_USER && (p.username === window.CURRENT_USER.username || p.nama === window.CURRENT_USER.nama));
-        const isSel = curVal ? (curVal === p.nama) : isMe;
+        const pNip = String(p.nip || '').replace(/[\s.]+/g, '').toLowerCase();
+        const pUser = String(p.username || '').trim().toLowerCase();
+        const pNama = String(p.nama || '').trim().toLowerCase();
+        const isMe = Boolean(
+          u && (
+            (uUser && pUser && pUser === uUser) ||
+            (uNip && uNip !== '-' && pNip && pNip !== '-' && pNip === uNip) ||
+            (uNama && pNama && pNama === uNama)
+          )
+        );
+        const isSel = (userPicked && prevVal) ? isOfficerMatch(prevVal, p) : isMe;
         html += `<option value="${p.nama}" ${isSel ? 'selected' : ''}>${no}. ${p.nama} (${jab}${isMe ? ' / Anda' : ''})</option>`;
       });
       updateSelectIfChanged(poaSel, html);
+      if (!userPicked && prevVal !== poaSel.value && typeof renderPoaCalendar === 'function') {
+        const selM = parseInt(document.getElementById('poaSelectMonth')?.value || String(new Date().getMonth() + 1), 10);
+        const selY = parseInt(document.getElementById('poaSelectYear')?.value || String(new Date().getFullYear()), 10);
+        renderPoaCalendar(selM, selY, getPoaOfficerName());
+      }
     }
 
     // Trigger sync to live document preview

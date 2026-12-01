@@ -872,7 +872,7 @@
                 </label>
                 <div class="select-wrapper">
                   <select id="poaSelectOfficer" class="poa-select">
-                    <option value="Mochamad Fauzie, S.Gz" selected>28. Mochamad Fauzie, S.Gz (Nutrisionis / Anda)</option>
+                    <option value="">Memuat data petugas...</option>
                   </select>
                 </div>
               </div>
@@ -885,6 +885,20 @@
                 <span>Tampilkan</span>
               </button>
             </div>
+          </div>
+
+          <!-- Read-Only Notice Banner (Shown when non-admin views another officer's POA) -->
+          <div class="poa-readonly-banner" id="poaReadOnlyBanner" style="display: none;">
+            <div class="poa-readonly-banner-left">
+              <span class="poa-readonly-icon">🔒</span>
+              <div>
+                <div class="poa-readonly-title">Mode Lihat Saja (Read-Only)</div>
+                <div class="poa-readonly-desc" id="poaReadOnlyDesc">Anda sedang melihat POA milik petugas lain. Hanya Admin atau petugas bersangkutan yang dapat mengisi/mengedit POA ini.</div>
+              </div>
+            </div>
+            <button type="button" class="btn-poa-back-mine" id="btnPoaBackToMine">
+              <span>↩️ Kembali ke POA Saya</span>
+            </button>
           </div>
 
           <!-- 3. Calendar Grid Card (POA Agustus 2026) -->
@@ -937,8 +951,8 @@
                   <span>Hari Ini</span>
                 </div>
               </div>
-              <div class="legend-right">
-                <span>Petugas: <strong>Mochamad Fauzie, S.Gz</strong> (Nutrisionis / Super Admin)</span>
+              <div class="legend-right" id="poaLegendOfficerInfo">
+                <span>Petugas: <strong>-</strong></span>
               </div>
             </div>
 
@@ -4302,7 +4316,7 @@
           </div>
           <div>
             <h3 id="singleModalDateTitle">📅 18 Agustus 2026</h3>
-            <p>Tambah atau edit rencana kegiatan POA harian</p>
+            <p id="singleModalSubtitle">Tambah atau edit rencana kegiatan POA harian</p>
           </div>
         </div>
         <button class="modal-close-btn" id="closeSingleModal">&times;</button>
@@ -4325,7 +4339,7 @@
 
         <div class="modal-actions">
           <button type="button" class="btn-cancel" id="btnCancelSingle">Batal</button>
-          <button type="submit" class="btn-save-pass">✓ Simpan Kegiatan</button>
+          <button type="submit" class="btn-save-pass" id="btnSaveSingle">✓ Simpan Kegiatan</button>
         </div>
       </form>
     </div>
@@ -5269,6 +5283,6 @@
   </div>
 
   <script src="sppd_assets.js"></script>
-  <script src="dashboard.js?v=113"></script>
+  <script src="dashboard.js?v=114"></script>
 </body>
 </html>
