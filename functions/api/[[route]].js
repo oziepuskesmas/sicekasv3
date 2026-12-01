@@ -1067,14 +1067,17 @@ async function handleApiRequest(request, env, ctx) {
       return jsonResponse({ success: true, total: parsed.length, data: parsed });
     }
 
-    // Helper: Verify POA write/delete permissions against D1 users table
-    const authorizePoaActor = async (actor, targets = []) => {
+    // Shared Helper: Resolve authenticated SICEKAS actor against D1 users & seed fallback
+    const normalizeSicekasNip = (s) => String(s || '').replace(/^(nip|nrp)\.?\s*/i, '').replace(/[^a-zA-Z0-9]/g, '').toLowerCase();
+    const cleanSicekasTitle = (s) => String(s || '').toLowerCase().replace(/^\d+\.\s*/, '').split('(')[0].replace(/^(dr\.|drg\.|h\.|hj\.)\s*/i, '').trim();
+
+    const resolveSicekasActor = async (actor) => {
       if (!actor || (!actor.username && !actor.nip && !actor.nama)) {
-        return { allowed: true };
+        return null;
       }
       const aUser = String(actor.username || '').trim().toLowerCase();
-      const aNip = String(actor.nip || '').trim();
-      const aNipClean = aNip.replace(/[^a-zA-Z0-9]/g, '').toLowerCase();
+      const aNipRaw = String(actor.nip || '').trim();
+      const aNipNorm = normalizeSicekasNip(aNipRaw);
       const aNama = String(actor.nama || '').trim().toLowerCase();
 
       let dbUser = null;
@@ -1082,8 +1085,14 @@ async function handleApiRequest(request, env, ctx) {
         if (aUser) {
           dbUser = await db.prepare('SELECT username, nip, nama, role FROM users WHERE LOWER(username) = ? LIMIT 1').bind(aUser).first();
         }
-        if (!dbUser && aNip && aNip !== '-') {
-          dbUser = await db.prepare('SELECT username, nip, nama, role FROM users WHERE nip = ? LIMIT 1').bind(aNip).first();
+        if (!dbUser && aNipRaw && aNipRaw !== '-' && aNipNorm) {
+          dbUser = await db.prepare('SELECT username, nip, nama, role FROM users WHERE nip = ? LIMIT 1').bind(aNipRaw).first();
+          if (!dbUser) {
+            const cleanedNipText = aNipRaw.replace(/^(nip|nrp)\.?\s*/i, '').trim();
+            if (cleanedNipText) {
+              dbUser = await db.prepare('SELECT username, nip, nama, role FROM users WHERE nip = ? LIMIT 1').bind(cleanedNipText).first();
+            }
+          }
         }
         if (!dbUser && aNama) {
           dbUser = await db.prepare('SELECT username, nip, nama, role FROM users WHERE LOWER(nama) = ? LIMIT 1').bind(aNama).first();
@@ -1093,38 +1102,62 @@ async function handleApiRequest(request, env, ctx) {
       if (!dbUser) {
         const seedMatch = OFFICIAL_39_USERS.find(u =>
           (aUser && u[1].toLowerCase() === aUser) ||
-          (aNip && aNip !== '-' && u[3] === aNip) ||
+          (aNipNorm && normalizeSicekasNip(u[3]) === aNipNorm) ||
           (aNama && u[5].toLowerCase() === aNama)
         );
         if (seedMatch) {
           dbUser = { username: seedMatch[1], nip: seedMatch[3], nama: seedMatch[5], role: seedMatch[8] };
         }
       }
+      return dbUser;
+    };
 
+    const isSicekasAdminUser = (dbUser) => {
+      if (!dbUser) return false;
+      const roleLower = String(dbUser.role || '').toLowerCase();
+      const unameLower = String(dbUser.username || '').toLowerCase();
+      return roleLower.includes('admin') || unameLower === 'ozie' || unameLower === 'admin';
+    };
+
+    const doesTargetMatchUser = (dbUser, t = {}) => {
+      if (!dbUser) return false;
+      const uUser = String(dbUser.username || '').trim().toLowerCase();
+      const uNipNorm = normalizeSicekasNip(dbUser.nip);
+      const uNamaClean = cleanSicekasTitle(dbUser.nama);
+
+      const tUser = String(t.username || '').trim().toLowerCase();
+      const tNipNorm = normalizeSicekasNip(t.nip);
+      const tNamaClean = cleanSicekasTitle(t.nama);
+
+      if (tUser && tUser !== 'all' && tUser !== 'puskesmas') {
+        if (tUser === uUser) return true;
+        // Explicit different username owner -> do not match on loose name
+        return false;
+      }
+
+      const nipMatch = Boolean(uNipNorm && tNipNorm && uNipNorm === tNipNorm);
+      const namaMatch = Boolean(uNamaClean && tNamaClean && (tNamaClean === uNamaClean || tNamaClean.includes(uNamaClean) || uNamaClean.includes(tNamaClean)));
+      return nipMatch || namaMatch;
+    };
+
+    // Helper: Verify POA write/delete permissions against D1 users table
+    const authorizePoaActor = async (actor, targets = []) => {
+      if (!actor || (!actor.username && !actor.nip && !actor.nama)) {
+        return { allowed: true };
+      }
+      const dbUser = await resolveSicekasActor(actor);
       if (!dbUser) {
         return { allowed: false, error: 'Akses Ditolak: Akun petugas tidak terverifikasi.' };
       }
-
-      const roleLower = String(dbUser.role || '').toLowerCase();
-      const unameLower = String(dbUser.username || '').toLowerCase();
-      if (roleLower.includes('admin') || unameLower === 'ozie' || unameLower === 'admin') {
-        return { allowed: true };
+      if (isSicekasAdminUser(dbUser)) {
+        return { allowed: true, user: dbUser };
       }
-
-      const cleanTitle = (s) => String(s || '').toLowerCase().replace(/^\d+\.\s*/, '').split('(')[0].replace(/^(dr\.|drg\.|h\.|hj\.)\s*/i, '').trim();
-      const uNipClean = String(dbUser.nip || '').replace(/[^a-zA-Z0-9]/g, '').toLowerCase();
-      const uNamaClean = cleanTitle(dbUser.nama);
-
       for (const t of targets) {
-        const tNipClean = String(t.nip || '').replace(/[^a-zA-Z0-9]/g, '').toLowerCase();
-        const tNamaClean = cleanTitle(t.nama);
-        const nipMatch = (uNipClean && uNipClean !== '-' && String(dbUser.nip || '').trim() !== '-' && tNipClean && tNipClean === uNipClean);
-        const namaMatch = (uNamaClean && tNamaClean && (tNamaClean === uNamaClean || tNamaClean.includes(uNamaClean) || uNamaClean.includes(tNamaClean)));
-        if (!nipMatch && !namaMatch) {
+        if (!doesTargetMatchUser(dbUser, t)) {
           return { allowed: false, error: 'Akses Ditolak: Pengguna non-Admin hanya dapat mengisi atau mengubah POA milik sendiri!' };
         }
       }
-      return { allowed: true };
+      return { allowed: true, user: dbUser };
     };
 
     if (pathname === '/api/poa/save' && method === 'POST') {
@@ -1413,55 +1446,16 @@ async function handleApiRequest(request, env, ctx) {
       if (!actor || (!actor.username && !actor.nip && !actor.nama)) {
         return { allowed: true };
       }
-      const aUser = String(actor.username || '').trim().toLowerCase();
-      const aNip = String(actor.nip || '').trim();
-      const aNama = String(actor.nama || '').trim().toLowerCase();
-
-      let dbUser = null;
-      try {
-        if (aUser) {
-          dbUser = await db.prepare('SELECT username, nip, nama, role FROM users WHERE LOWER(username) = ? LIMIT 1').bind(aUser).first();
-        }
-        if (!dbUser && aNip && aNip !== '-') {
-          dbUser = await db.prepare('SELECT username, nip, nama, role FROM users WHERE nip = ? LIMIT 1').bind(aNip).first();
-        }
-        if (!dbUser && aNama) {
-          dbUser = await db.prepare('SELECT username, nip, nama, role FROM users WHERE LOWER(nama) = ? LIMIT 1').bind(aNama).first();
-        }
-      } catch (e) {}
-
-      if (!dbUser) {
-        const seedMatch = OFFICIAL_39_USERS.find(u =>
-          (aUser && u[1].toLowerCase() === aUser) ||
-          (aNip && aNip !== '-' && u[3] === aNip) ||
-          (aNama && u[5].toLowerCase() === aNama)
-        );
-        if (seedMatch) {
-          dbUser = { username: seedMatch[1], nip: seedMatch[3], nama: seedMatch[5], role: seedMatch[8] };
-        }
-      }
-
+      const dbUser = await resolveSicekasActor(actor);
       if (!dbUser) {
         return { allowed: false, error: 'Akses Ditolak: Akun petugas tidak terverifikasi.' };
       }
-
       const roleLower = String(dbUser.role || '').toLowerCase();
-      const unameLower = String(dbUser.username || '').toLowerCase();
-      if (roleLower.includes('admin') || roleLower.includes('pj klaster') || unameLower === 'ozie' || unameLower === 'admin') {
+      if (isSicekasAdminUser(dbUser) || roleLower.includes('pj klaster')) {
         return { allowed: true, user: dbUser };
       }
-
-      const cleanTitle = (s) => String(s || '').toLowerCase().replace(/^\d+\.\s*/, '').split('(')[0].replace(/^(dr\.|drg\.|h\.|hj\.)\s*/i, '').trim();
-      const uNipClean = String(dbUser.nip || '').replace(/[^a-zA-Z0-9]/g, '').toLowerCase();
-      const uNamaClean = cleanTitle(dbUser.nama);
-
       for (const t of targets) {
-        const tNipRaw = String(t.nip || '').trim();
-        const tNipClean = tNipRaw.replace(/[^a-zA-Z0-9]/g, '').toLowerCase();
-        const tNamaClean = cleanTitle(t.nama);
-        const nipMatch = (uNipClean && uNipClean !== '-' && String(dbUser.nip || '').trim() !== '-' && tNipRaw !== '-' && tNipClean && tNipClean === uNipClean);
-        const namaMatch = (uNamaClean && tNamaClean && (tNamaClean === uNamaClean || tNamaClean.includes(uNamaClean) || uNamaClean.includes(tNamaClean)));
-        if (!nipMatch && !namaMatch) {
+        if (!doesTargetMatchUser(dbUser, t)) {
           return { allowed: false, error: 'Akses Ditolak: Hanya Admin dan PJ Klaster yang dapat mengakses atau mengubah Jaspel petugas lain!' };
         }
       }
@@ -1751,9 +1745,50 @@ async function handleApiRequest(request, env, ctx) {
     // ------------------------------------------------------------------------
     // 7. SPPD & LPT (/api/sppd, /api/sppd/save)
     // ------------------------------------------------------------------------
+    const authorizeSppdActor = async (actor, targets = []) => {
+      if (!actor || (!actor.username && !actor.nip && !actor.nama)) {
+        return { allowed: true };
+      }
+      const dbUser = await resolveSicekasActor(actor);
+      if (!dbUser) {
+        return { allowed: false, error: 'Akses Ditolak: Akun petugas tidak terverifikasi.' };
+      }
+      if (isSicekasAdminUser(dbUser)) {
+        return { allowed: true, user: dbUser, isAdmin: true };
+      }
+      for (const t of targets) {
+        if (!doesTargetMatchUser(dbUser, t)) {
+          return { allowed: false, error: 'Akses Ditolak: Selain Admin tidak dapat mengakses atau mengubah SPPD petugas lain!' };
+        }
+      }
+      return { allowed: true, user: dbUser, isAdmin: false };
+    };
+
+    const getActorFromQuery = (searchParams) => {
+      const username = searchParams.get('actor_username') || '';
+      const nip = searchParams.get('actor_nip') || '';
+      const nama = searchParams.get('actor_nama') || '';
+      if (!username && !nip && !nama) return null;
+      return { username, nip, nama };
+    };
+
     if (pathname === '/api/sppd' && method === 'GET') {
       const id = url.searchParams.get('id');
       const nip = url.searchParams.get('nip');
+      const queryActor = getActorFromQuery(url.searchParams);
+
+      let actorUser = null;
+      let actorIsAdmin = true;
+      if (queryActor) {
+        actorUser = await resolveSicekasActor(queryActor);
+        if (!actorUser) {
+          return jsonResponse({ success: false, error: 'Akses Ditolak: Akun petugas tidak terverifikasi.' }, 403);
+        }
+        actorIsAdmin = isSicekasAdminUser(actorUser);
+        if (!actorIsAdmin && nip && !doesTargetMatchUser(actorUser, { nip })) {
+          return jsonResponse({ success: false, error: 'Akses Ditolak: Selain Admin tidak dapat mengakses SPPD petugas lain!' }, 403);
+        }
+      }
 
       let query = 'SELECT * FROM sppd_lpt WHERE 1=1';
       const params = [];
@@ -1761,8 +1796,23 @@ async function handleApiRequest(request, env, ctx) {
       if (nip) { query += ' AND petugas_nip = ?'; params.push(nip); }
 
       query += ' ORDER BY created_at DESC';
-      const { results } = await db.prepare(query).bind(...params).all();
-      return jsonResponse({ success: true, total: results.length, data: results });
+      let { results } = await db.prepare(query).bind(...params).all();
+
+      if (actorUser && !actorIsAdmin) {
+        const filtered = (results || []).filter(row =>
+          doesTargetMatchUser(actorUser, {
+            username: row.username || '',
+            nip: row.petugas_nip || '',
+            nama: row.petugas_nama || ''
+          })
+        );
+        if (id && (results || []).length > 0 && filtered.length === 0) {
+          return jsonResponse({ success: false, error: 'Akses Ditolak: Selain Admin tidak dapat mengakses SPPD petugas lain!' }, 403);
+        }
+        results = filtered;
+      }
+
+      return jsonResponse({ success: true, total: (results || []).length, data: results || [] });
     }
 
     if (pathname === '/api/sppd/save' && method === 'POST') {
@@ -1770,9 +1820,18 @@ async function handleApiRequest(request, env, ctx) {
       const id = item.id || `sppd-${Date.now()}`;
       const fotoJson = typeof item.foto_dokumentasi === 'string' ? item.foto_dokumentasi : JSON.stringify(item.foto_dokumentasi || []);
 
+      const existing = await db.prepare('SELECT id, petugas_nip, petugas_nama FROM sppd_lpt WHERE id = ?').bind(id).first();
+      const targets = [{ nip: item.petugas_nip || '', nama: item.petugas_nama || '' }];
+      if (existing) {
+        targets.push({ nip: existing.petugas_nip || '', nama: existing.petugas_nama || '' });
+      }
+      const authRes = await authorizeSppdActor(item.actor, targets);
+      if (!authRes.allowed) {
+        return jsonResponse({ success: false, error: authRes.error }, 403);
+      }
+
       // Check 30 records limit per user for SPPD & LPT archives
       const targetNip = item.petugas_nip || '';
-      const existing = await db.prepare('SELECT id FROM sppd_lpt WHERE id = ?').bind(id).first();
       if (!existing && targetNip) {
         const countRes = await db.prepare('SELECT COUNT(*) AS total FROM sppd_lpt WHERE petugas_nip = ?').bind(targetNip).first();
         if (countRes && countRes.total >= 30) {
@@ -1827,6 +1886,26 @@ async function handleApiRequest(request, env, ctx) {
     if (pathname === '/api/sppd/templates' && method === 'GET') {
       const username = url.searchParams.get('username');
       const type = url.searchParams.get('type') || url.searchParams.get('template_type');
+      const queryActor = getActorFromQuery(url.searchParams);
+
+      let actorUser = null;
+      let actorIsAdmin = false;
+      if (queryActor) {
+        actorUser = await resolveSicekasActor(queryActor);
+        if (!actorUser) {
+          return jsonResponse({ success: false, error: 'Akses Ditolak: Akun petugas tidak terverifikasi.' }, 403);
+        }
+        actorIsAdmin = isSicekasAdminUser(actorUser);
+        const reqUserClean = (username || '').trim().toLowerCase();
+        if (!actorIsAdmin && reqUserClean && reqUserClean !== 'all' && reqUserClean !== 'puskesmas' && reqUserClean !== String(actorUser.username || '').trim().toLowerCase()) {
+          return jsonResponse({ success: false, error: 'Akses Ditolak: Selain Admin tidak dapat mengakses template SPPD petugas lain!' }, 403);
+        }
+      } else {
+        const reqUserClean = (username || '').trim().toLowerCase();
+        if (!reqUserClean || reqUserClean === 'all' || reqUserClean === 'puskesmas') {
+          return jsonResponse({ success: false, error: 'Akses Ditolak: Diperlukan autentikasi Admin untuk melihat seluruh template.' }, 403);
+        }
+      }
 
       // Safe JSON parser helper
       const safeParse = (val, fallback) => {
@@ -1870,104 +1949,142 @@ async function handleApiRequest(request, env, ctx) {
       try { await db.prepare("ALTER TABLE sppd_templates ADD COLUMN dok_data TEXT DEFAULT '{}'").run(); } catch(e) {}
       try { await db.prepare("ALTER TABLE sppd_templates ADD COLUMN is_favorite INTEGER DEFAULT 0").run(); } catch(e) {}
 
-      let query = 'SELECT * FROM sppd_templates WHERE 1=1';
-      const params = [];
-      if (username && username.trim() && username !== 'all' && username !== 'puskesmas') {
-        const uClean = username.trim();
-        query += ' AND (LOWER(TRIM(username)) = LOWER(?) OR username IS NULL OR username = "" OR username = "all" OR username = "ozie" OR LOWER(pegawai_nama) LIKE LOWER(?))';
-        params.push(uClean, `%${uClean}%`);
-      }
-      if (type && type.trim() && type !== 'all') {
-        query += ' AND (template_type = ? OR (template_type IS NULL AND ? = "sppd"))';
-        params.push(type.trim(), type.trim());
-      }
-      query += ' ORDER BY is_favorite DESC, updated_at DESC, created_at DESC';
+      const buildScopedQuery = () => {
+        let query = 'SELECT * FROM sppd_templates WHERE 1=1';
+        const params = [];
+        const reqUserClean = (username || '').trim();
+        const reqUserLower = reqUserClean.toLowerCase();
 
-      const stmt = params.length > 0 ? db.prepare(query).bind(...params) : db.prepare(query);
-      let { results } = await stmt.all();
+        if (actorUser && !actorIsAdmin) {
+          // Strict per-account isolation for non-admin users (own username only, or empty username matching own nip/nama)
+          const ownU = String(actorUser.username || '').trim();
+          const ownNip = String(actorUser.nip || '').trim();
+          const ownNama = String(actorUser.nama || '').trim();
+          query += ' AND (LOWER(TRIM(username)) = LOWER(?) OR ((username IS NULL OR TRIM(username) = "") AND ((? != "" AND ? != "-" AND pegawai_nip LIKE ?) OR (? != "" AND LOWER(TRIM(pegawai_nama)) = LOWER(?)))))';
+          params.push(ownU, ownNip, ownNip, `%${ownNip}%`, ownNama, ownNama);
+        } else if (reqUserClean && reqUserLower !== 'all' && reqUserLower !== 'puskesmas') {
+          // Admin or legacy explicit-username query: strict username match only (never leak ozie/all)
+          query += ' AND LOWER(TRIM(username)) = LOWER(?)';
+          params.push(reqUserClean);
+        }
 
-      // If database is completely empty, auto-seed the authentic initial templates from Puskesmas Banjaran Kota
-      if (!results || results.length === 0) {
-        const nowIso = new Date().toISOString();
-        const defaultPengikut = JSON.stringify([
-          { index: 1, selectVal: 'Eva Farida, S.Keb', customNama: '', customNip: '', customKet: '' },
-          { index: 2, selectVal: 'N. Yayat Rohayati, AM.Keb', customNama: '', customNip: '', customKet: '' }
-        ]);
-        const defaultLptData = JSON.stringify({
-          dasar: 'SPT Nomor 090/042/PKM-BKT/VIII/2026 tanggal 18 Agustus 2026',
-          tujuan: 'Pelayanan Kesehatan Ibu Nifas dan Neonatus (KF & KN) di Wilayah Kerja Desa Banjaran',
-          tanggal_laporan: '2026-08-18',
-          proses: 'Pelayanan kesehatan ibu nifas dan neonatus (KF & KN) dilaksanakan secara langsung ke rumah sasaran di Desa Banjaran dan Desa Tarajusari. Pemeriksaan fisik pada ibu nifas meliputi pemeriksaan tanda-tanda vital, involusi uterus, lokhea, dan edukasi perawatan payudara serta ASI eksklusif. Pemeriksaan pada neonatus meliputi penimbangan berat badan, pemeriksaan refleks, tanda bahaya bayi baru lahir, dan skrining awal kelainan bawaan.',
-          masalah: 'Pelaksanaan kunjungan lapangan berjalan dengan tertib dan lancar. Tidak ada hambatan berarti yang dihadapi dalam proses pelayanan.',
-          kesimpulan: 'Sasaran ibu nifas dan neonatus telah mendapatkan pelayanan sesuai standar operasional Puskesmas Banjaran Kota. Disarankan untuk terus meningkatkan koordinasi dengan kader posyandu setempat untuk pemantauan pasca persalinan lanjutan.',
-          petugas1: 'Mochamad Fauzie, S.Gz',
-          petugas2: 'Eva Farida, S.Keb',
-          petugas3: 'N. Yayat Rohayati, AM.Keb',
-          toggle2: true,
-          toggle3: true,
-          toggle4: false,
-          toggle5: false
-        });
+        if (type && type.trim() && type !== 'all') {
+          query += ' AND (template_type = ? OR (template_type IS NULL AND ? = "sppd"))';
+          params.push(type.trim(), type.trim());
+        }
+        query += ' ORDER BY is_favorite DESC, updated_at DESC, created_at DESC';
+        return { query, params };
+      };
 
-        try {
-          await db.prepare(`
-            INSERT INTO sppd_templates (
-              id, template_type, nama_template, username, no_surat, tgl_berangkat, tgl_kembali,
-              pegawai_nama, pegawai_nip, maksud_kegiatan, tempat_berangkat, tempat_tujuan,
-              pengikut_data, lpt_data, dok_data, is_favorite, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
-            ON CONFLICT(id) DO NOTHING
-          `).bind(
-            'tmpl-default-sppd-bankot',
-            'sppd',
-            'Pelayanan Kesehatan Ibu Nifas & Neonatus (KF & KN)-18-08-2026',
-            'ozie',
-            '090/042/PKM-BKT/VIII/2026',
-            '2026-08-18',
-            '2026-08-18',
-            'Mochamad Fauzie, S.Gz',
-            '873.3204.16.02.008',
-            'Pelayanan Kesehatan Ibu Nifas dan Neonatus (KF & KN) di Wilayah Kerja Desa Banjaran',
-            'Puskesmas Banjaran Kota',
-            'Desa Banjaran & Desa Tarajusari',
-            defaultPengikut,
-            defaultLptData,
-            '{}',
-            nowIso,
-            nowIso
-          ).run();
+      const runScopedQuery = async () => {
+        const { query, params } = buildScopedQuery();
+        const stmt = params.length > 0 ? db.prepare(query).bind(...params) : db.prepare(query);
+        const res = await stmt.all();
+        let rows = res.results || [];
+        if (actorUser && !actorIsAdmin) {
+          rows = rows.filter(r => doesTargetMatchUser(actorUser, {
+            username: r.username || '',
+            nip: r.pegawai_nip || '',
+            nama: r.pegawai_nama || ''
+          }));
+        }
+        return rows;
+      };
 
-          await db.prepare(`
-            INSERT INTO sppd_templates (
-              id, template_type, nama_template, username, no_surat, tgl_berangkat, tgl_kembali,
-              pegawai_nama, pegawai_nip, maksud_kegiatan, tempat_berangkat, tempat_tujuan,
-              pengikut_data, lpt_data, dok_data, is_favorite, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
-            ON CONFLICT(id) DO NOTHING
-          `).bind(
-            'tmpl-default-lpt-bankot',
-            'lpt',
-            'LPT Pelayanan Kesehatan Ibu Nifas & Neonatus (KF & KN)-18-08-2026',
-            'ozie',
-            '090/042/PKM-BKT/VIII/2026',
-            '2026-08-18',
-            '2026-08-18',
-            'Mochamad Fauzie, S.Gz',
-            '873.3204.16.02.008',
-            'Pelayanan Kesehatan Ibu Nifas dan Neonatus (KF & KN) di Wilayah Kerja Desa Banjaran',
-            'Puskesmas Banjaran Kota',
-            'Desa Banjaran & Desa Tarajusari',
-            defaultPengikut,
-            defaultLptData,
-            '{}',
-            nowIso,
-            nowIso
-          ).run();
+      let results = await runScopedQuery();
 
-          const refreshed = await db.prepare('SELECT * FROM sppd_templates ORDER BY is_favorite DESC, updated_at DESC, created_at DESC').all();
-          results = refreshed.results || [];
-        } catch (seedErr) {
-          console.warn('Auto-seed default template error:', seedErr);
+      // Auto-seed default Puskesmas templates ONLY for ozie (or when Admin views 'all' on a fresh empty table)
+      const effectiveOwnerLower = actorUser
+        ? String(actorUser.username || '').trim().toLowerCase()
+        : String(username || '').trim().toLowerCase();
+      const shouldSeedDefault = (!results || results.length === 0) && (
+        effectiveOwnerLower === 'ozie' ||
+        (actorIsAdmin && (!username || username === 'all' || username === 'puskesmas'))
+      );
+
+      if (shouldSeedDefault) {
+        const totalRow = await db.prepare('SELECT COUNT(*) AS total FROM sppd_templates').first();
+        if (!totalRow || Number(totalRow.total || 0) === 0) {
+          const nowIso = new Date().toISOString();
+          const defaultPengikut = JSON.stringify([
+            { index: 1, selectVal: 'Eva Farida, S.Keb', customNama: '', customNip: '', customKet: '' },
+            { index: 2, selectVal: 'N. Yayat Rohayati, AM.Keb', customNama: '', customNip: '', customKet: '' }
+          ]);
+          const defaultLptData = JSON.stringify({
+            dasar: 'SPT Nomor 090/042/PKM-BKT/VIII/2026 tanggal 18 Agustus 2026',
+            tujuan: 'Pelayanan Kesehatan Ibu Nifas dan Neonatus (KF & KN) di Wilayah Kerja Desa Banjaran',
+            tanggal_laporan: '2026-08-18',
+            proses: 'Pelayanan kesehatan ibu nifas dan neonatus (KF & KN) dilaksanakan secara langsung ke rumah sasaran di Desa Banjaran dan Desa Tarajusari. Pemeriksaan fisik pada ibu nifas meliputi pemeriksaan tanda-tanda vital, involusi uterus, lokhea, dan edukasi perawatan payudara serta ASI eksklusif. Pemeriksaan pada neonatus meliputi penimbangan berat badan, pemeriksaan refleks, tanda bahaya bayi baru lahir, dan skrining awal kelainan bawaan.',
+            masalah: 'Pelaksanaan kunjungan lapangan berjalan dengan tertib dan lancar. Tidak ada hambatan berarti yang dihadapi dalam proses pelayanan.',
+            kesimpulan: 'Sasaran ibu nifas dan neonatus telah mendapatkan pelayanan sesuai standar operasional Puskesmas Banjaran Kota. Disarankan untuk terus meningkatkan koordinasi dengan kader posyandu setempat untuk pemantauan pasca persalinan lanjutan.',
+            petugas1: 'Mochamad Fauzie, S.Gz',
+            petugas2: 'Eva Farida, S.Keb',
+            petugas3: 'N. Yayat Rohayati, AM.Keb',
+            toggle2: true,
+            toggle3: true,
+            toggle4: false,
+            toggle5: false
+          });
+
+          try {
+            await db.prepare(`
+              INSERT INTO sppd_templates (
+                id, template_type, nama_template, username, no_surat, tgl_berangkat, tgl_kembali,
+                pegawai_nama, pegawai_nip, maksud_kegiatan, tempat_berangkat, tempat_tujuan,
+                pengikut_data, lpt_data, dok_data, is_favorite, created_at, updated_at
+              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
+              ON CONFLICT(id) DO NOTHING
+            `).bind(
+              'tmpl-default-sppd-bankot',
+              'sppd',
+              'Pelayanan Kesehatan Ibu Nifas & Neonatus (KF & KN)-18-08-2026',
+              'ozie',
+              '090/042/PKM-BKT/VIII/2026',
+              '2026-08-18',
+              '2026-08-18',
+              'Mochamad Fauzie, S.Gz',
+              '873.3204.16.02.008',
+              'Pelayanan Kesehatan Ibu Nifas dan Neonatus (KF & KN) di Wilayah Kerja Desa Banjaran',
+              'Puskesmas Banjaran Kota',
+              'Desa Banjaran & Desa Tarajusari',
+              defaultPengikut,
+              defaultLptData,
+              '{}',
+              nowIso,
+              nowIso
+            ).run();
+
+            await db.prepare(`
+              INSERT INTO sppd_templates (
+                id, template_type, nama_template, username, no_surat, tgl_berangkat, tgl_kembali,
+                pegawai_nama, pegawai_nip, maksud_kegiatan, tempat_berangkat, tempat_tujuan,
+                pengikut_data, lpt_data, dok_data, is_favorite, created_at, updated_at
+              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
+              ON CONFLICT(id) DO NOTHING
+            `).bind(
+              'tmpl-default-lpt-bankot',
+              'lpt',
+              'LPT Pelayanan Kesehatan Ibu Nifas & Neonatus (KF & KN)-18-08-2026',
+              'ozie',
+              '090/042/PKM-BKT/VIII/2026',
+              '2026-08-18',
+              '2026-08-18',
+              'Mochamad Fauzie, S.Gz',
+              '873.3204.16.02.008',
+              'Pelayanan Kesehatan Ibu Nifas dan Neonatus (KF & KN) di Wilayah Kerja Desa Banjaran',
+              'Puskesmas Banjaran Kota',
+              'Desa Banjaran & Desa Tarajusari',
+              defaultPengikut,
+              defaultLptData,
+              '{}',
+              nowIso,
+              nowIso
+            ).run();
+
+            results = await runScopedQuery();
+          } catch (seedErr) {
+            console.warn('Auto-seed default template error:', seedErr);
+          }
         }
       }
 
@@ -2024,11 +2141,27 @@ async function handleApiRequest(request, env, ctx) {
       try { await db.prepare("ALTER TABLE sppd_templates ADD COLUMN dok_data TEXT DEFAULT '{}'").run(); } catch(e) {}
       try { await db.prepare("ALTER TABLE sppd_templates ADD COLUMN is_favorite INTEGER DEFAULT 0").run(); } catch(e) {}
 
+      const existing = await db.prepare('SELECT id, username, pegawai_nip, pegawai_nama FROM sppd_templates WHERE id = ?').bind(id).first();
+
+      // Verify ownership / Admin authorization
+      const saveTargets = [
+        { username: item.username || '', nip: item.pegawai_nip || '', nama: item.pegawai_nama || '' }
+      ];
+      if (existing) {
+        saveTargets.push({ username: existing.username || '', nip: existing.pegawai_nip || '', nama: existing.pegawai_nama || '' });
+      }
+      const authRes = await authorizeSppdActor(item.actor, saveTargets);
+      if (!authRes.allowed) {
+        return jsonResponse({ success: false, error: authRes.error }, 403);
+      }
+
+      const targetUser = (authRes.user && !authRes.isAdmin)
+        ? authRes.user.username
+        : (item.username || (authRes.user && authRes.user.username) || 'ozie');
+
       // Check 30 template limitation per user per template_type
-      const targetUser = item.username || 'ozie';
-      const existing = await db.prepare('SELECT id FROM sppd_templates WHERE id = ?').bind(id).first();
       if (!existing) {
-        const countRes = await db.prepare('SELECT COUNT(*) AS total FROM sppd_templates WHERE username = ? AND template_type = ?').bind(targetUser, templateType).first();
+        const countRes = await db.prepare('SELECT COUNT(*) AS total FROM sppd_templates WHERE LOWER(TRIM(username)) = LOWER(?) AND template_type = ?').bind(targetUser.trim(), templateType).first();
         if (countRes && countRes.total >= 30) {
           const typeLabel = templateType === 'lpt' ? 'LPT' : (templateType === 'dok' ? 'Foto Dokumentasi' : 'SPPD');
           return jsonResponse({
@@ -2037,6 +2170,9 @@ async function handleApiRequest(request, env, ctx) {
           }, 400);
         }
       }
+
+      const finalPegawaiNama = (authRes.user && !authRes.isAdmin) ? (authRes.user.nama || item.pegawai_nama || '') : (item.pegawai_nama || '');
+      const finalPegawaiNip = (authRes.user && !authRes.isAdmin) ? (authRes.user.nip || item.pegawai_nip || '') : (item.pegawai_nip || '');
 
       await db.prepare(`
         INSERT INTO sppd_templates (id, template_type, nama_template, username, no_surat, tgl_berangkat, tgl_kembali, pegawai_nama, pegawai_nip, maksud_kegiatan, tempat_berangkat, tempat_tujuan, pengikut_data, lpt_data, dok_data, is_favorite, updated_at)
@@ -2062,12 +2198,12 @@ async function handleApiRequest(request, env, ctx) {
         id,
         templateType,
         item.nama_template || 'Template',
-        item.username || 'ozie',
+        targetUser,
         item.no_surat || '',
         item.tgl_berangkat || '',
         item.tgl_kembali || '',
-        item.pegawai_nama || '',
-        item.pegawai_nip || '',
+        finalPegawaiNama,
+        finalPegawaiNip,
         item.maksud_kegiatan || '',
         item.tempat_berangkat || 'Puskesmas Banjaran Kota',
         item.tempat_tujuan || '',
@@ -2081,15 +2217,26 @@ async function handleApiRequest(request, env, ctx) {
         success: true,
         message: `Template [${templateType.toUpperCase()}] berhasil disimpan ke Cloud D1!`,
         id,
-        item: { ...item, id }
+        item: { ...item, id, username: targetUser, pegawai_nama: finalPegawaiNama, pegawai_nip: finalPegawaiNip }
       });
     }
 
     if (pathname === '/api/sppd/templates/delete' && (method === 'DELETE' || method === 'POST')) {
       const body = await request.json();
-      const { id } = body;
+      const { id, actor } = body;
       if (!id) {
         return jsonResponse({ success: false, error: 'ID Template wajib disertakan!' }, 400);
+      }
+      const existing = await db.prepare('SELECT id, username, pegawai_nip, pegawai_nama FROM sppd_templates WHERE id = ?').bind(id).first();
+      if (existing) {
+        const authRes = await authorizeSppdActor(actor, [{
+          username: existing.username || '',
+          nip: existing.pegawai_nip || '',
+          nama: existing.pegawai_nama || ''
+        }]);
+        if (!authRes.allowed) {
+          return jsonResponse({ success: false, error: authRes.error }, 403);
+        }
       }
       await db.prepare('DELETE FROM sppd_templates WHERE id = ?').bind(id).run();
       return jsonResponse({ success: true, message: `Template [${id}] berhasil dihapus.` });
@@ -2098,6 +2245,13 @@ async function handleApiRequest(request, env, ctx) {
     // Active SPPD & LPT Draft Auto-Save Endpoint
     if (pathname === '/api/sppd/draft' && method === 'GET') {
       const username = url.searchParams.get('username') || 'ozie';
+      const queryActor = getActorFromQuery(url.searchParams);
+      if (queryActor) {
+        const authRes = await authorizeSppdActor(queryActor, [{ username }]);
+        if (!authRes.allowed) {
+          return jsonResponse({ success: false, error: authRes.error }, 403);
+        }
+      }
       try {
         await db.prepare(`
           CREATE TABLE IF NOT EXISTS sppd_drafts (
@@ -2106,7 +2260,7 @@ async function handleApiRequest(request, env, ctx) {
             updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
           )
         `).run();
-        const draftRow = await db.prepare('SELECT draft_json, updated_at FROM sppd_drafts WHERE username = ?').bind(username).first();
+        const draftRow = await db.prepare('SELECT draft_json, updated_at FROM sppd_drafts WHERE LOWER(TRIM(username)) = LOWER(?)').bind(username.trim()).first();
         if (draftRow && draftRow.draft_json) {
           try {
             return jsonResponse({ success: true, draft: JSON.parse(draftRow.draft_json), updated_at: draftRow.updated_at });
@@ -2119,6 +2273,12 @@ async function handleApiRequest(request, env, ctx) {
     if (pathname === '/api/sppd/draft' && method === 'POST') {
       const body = await request.json();
       const username = body.username || 'ozie';
+      if (body.actor) {
+        const authRes = await authorizeSppdActor(body.actor, [{ username }]);
+        if (!authRes.allowed) {
+          return jsonResponse({ success: false, error: authRes.error }, 403);
+        }
+      }
       const draftJson = typeof body.draft === 'string' ? body.draft : JSON.stringify(body.draft || {});
       try {
         await db.prepare(`
@@ -2134,7 +2294,7 @@ async function handleApiRequest(request, env, ctx) {
           ON CONFLICT(username) DO UPDATE SET
             draft_json = excluded.draft_json,
             updated_at = CURRENT_TIMESTAMP
-        `).bind(username, draftJson).run();
+        `).bind(username.trim(), draftJson).run();
         return jsonResponse({ success: true, message: 'Draf aktif SPPD tersimpan di cloud' });
       } catch (err) {
         return jsonResponse({ success: false, error: err.message }, 500);

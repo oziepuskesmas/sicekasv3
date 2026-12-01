@@ -997,6 +997,66 @@ document.addEventListener('DOMContentLoaded', () => {
   };
 
   // ==========================================================================
+  // SPPD & TEMPLATE ACCESS CONTROL HELPERS (PER-ACCOUNT & ADMIN ONLY)
+  // ==========================================================================
+  const normalizeSppdNip = (val) => String(val || '').replace(/^(nip|nrp)\.?\s*/i, '').replace(/[^a-zA-Z0-9]/g, '').toLowerCase();
+  const cleanSppdNama = (val) => String(val || '').toLowerCase().replace(/^\d+\.\s*/, '').split('(')[0].replace(/^(dr\.|drg\.|h\.|hj\.)\s*/i, '').trim();
+
+  const getSppdActorContext = () => {
+    let u = null;
+    try {
+      const raw = localStorage.getItem('SICEKAS_CURRENT_USER');
+      if (raw) u = JSON.parse(raw);
+    } catch (e) {}
+    if (!u && typeof CURRENT_USER !== 'undefined' && CURRENT_USER) u = CURRENT_USER;
+    if (!u && window.CURRENT_USER) u = window.CURRENT_USER;
+    return {
+      username: String(u?.username || 'ozie').trim(),
+      nip: String(u?.nip || '').trim(),
+      nama: String(u?.nama || '').trim(),
+      role: String(u?.role || '').trim()
+    };
+  };
+
+  const isSppdAdminUser = (actor) => {
+    const u = actor || getSppdActorContext();
+    const r = String(u?.role || '').toLowerCase().trim();
+    const uname = String(u?.username || '').toLowerCase().trim();
+    return r === 'admin' || r === 'super admin' || r.includes('admin') || uname === 'ozie' || uname === 'admin';
+  };
+
+  const doesSppdRecordBelongToUser = (rec, user) => {
+    if (!rec || !user) return false;
+    const uUser = String(user.username || '').trim().toLowerCase();
+    const tUser = String(rec.username || '').trim().toLowerCase();
+    if (tUser && tUser !== 'all' && tUser !== 'puskesmas') {
+      return Boolean(uUser && tUser === uUser);
+    }
+    const uNip = normalizeSppdNip(user.nip);
+    const tNip = normalizeSppdNip(rec.pegawai_nip || rec.petugas_nip || '');
+    if (uNip && tNip && uNip === tNip) return true;
+    const uNama = cleanSppdNama(user.nama);
+    const tNama = cleanSppdNama(rec.pegawai_nama || rec.petugas_nama || '');
+    return Boolean(uNama && tNama && (tNama === uNama || tNama.includes(uNama) || uNama.includes(tNama)));
+  };
+
+  const getSppdTemplateCacheKey = (scope) => {
+    const s = String(scope || 'anon').trim().toLowerCase().replace(/[^a-z0-9_-]/g, '_') || 'anon';
+    return `SICEKAS_SPPD_TEMPLATES_CACHE_${s}`;
+  };
+
+  const getSppdDraftStorageKey = (scope) => {
+    const s = String(scope || 'anon').trim().toLowerCase().replace(/[^a-z0-9_-]/g, '_') || 'anon';
+    return `SICEKAS_SPPD_ACTIVE_DRAFT_${s}`;
+  };
+
+  // Clear legacy un-scoped local caches so templates/drafts never bleed across accounts
+  try {
+    localStorage.removeItem('SICEKAS_SPPD_TEMPLATES_CACHE');
+    localStorage.removeItem('SICEKAS_SPPD_ACTIVE_DRAFT');
+  } catch (e) {}
+
+  // ==========================================================================
   // CLOUDFLARE D1 DATABASE & CLOUD-FIRST SERVICE LAYER
   // ==========================================================================
   const CloudflareDB = {
@@ -1440,14 +1500,27 @@ document.addEventListener('DOMContentLoaded', () => {
       return { success: true };
     },
 
-    // 5. SPPD & LPT (Direct Cloudflare D1 Database)
-    async fetchSppd(id) {
+    // 5. SPPD & LPT (Direct Cloudflare D1 Database - Scoped Per Akun / Admin Only)
+    async fetchSppd(id, nip) {
+      const actor = getSppdActorContext();
+      const isAdmin = isSppdAdminUser(actor);
       try {
-        const url = `/api/sppd?id=${id || ''}&_t=${Date.now()}`;
+        const params = new URLSearchParams();
+        if (id) params.set('id', id);
+        if (nip) params.set('nip', nip);
+        else if (!isAdmin && actor.nip && actor.nip !== '-') params.set('nip', actor.nip);
+        params.set('actor_username', actor.username);
+        params.set('actor_nip', actor.nip);
+        params.set('actor_nama', actor.nama);
+        params.set('_t', String(Date.now()));
+        const url = `/api/sppd?${params.toString()}`;
         const res = await fetch(url, { cache: 'no-store' });
+        if (res.status === 403) return [];
         if (res.ok) {
           const json = await res.json();
-          if (json.success && Array.isArray(json.data)) return json.data;
+          if (json.success && Array.isArray(json.data)) {
+            return isAdmin ? json.data : json.data.filter(r => doesSppdRecordBelongToUser(r, actor));
+          }
         }
       } catch (e) {
         console.warn('Fallback fetch SPPD from Cloudflare D1:', e);
@@ -1456,17 +1529,27 @@ document.addEventListener('DOMContentLoaded', () => {
     },
 
     async saveSppd(item) {
+      const actor = getSppdActorContext();
+      const isAdmin = isSppdAdminUser(actor);
+      const payload = {
+        ...(item || {}),
+        petugas_nama: isAdmin ? (item?.petugas_nama || actor.nama) : actor.nama,
+        petugas_nip: isAdmin ? (item?.petugas_nip || actor.nip) : actor.nip,
+        actor
+      };
       try {
         const res = await fetch('/api/sppd/save', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(item)
+          body: JSON.stringify(payload)
         });
-        if (res.ok) return await res.json();
+        const json = await res.json().catch(() => ({}));
+        if (res.ok) return json;
+        return { success: false, error: json.error || `Gagal menyimpan SPPD (${res.status})` };
       } catch (e) {
         console.warn('Error saving SPPD to Cloudflare D1:', e);
+        return { success: false, error: e.message };
       }
-      return { success: true };
     },
 
     // 5b. SPPD & LPT Templates (Direct Cloudflare D1 Database + Guaranteed Local Storage Persistence)
@@ -1549,35 +1632,65 @@ document.addEventListener('DOMContentLoaded', () => {
     },
 
     async fetchSppdTemplates(username) {
+      const actor = getSppdActorContext();
+      const isAdmin = isSppdAdminUser(actor);
+      const targetScope = isAdmin
+        ? (username && String(username).trim() ? String(username).trim() : 'all')
+        : actor.username;
+      const cacheKey = getSppdTemplateCacheKey(targetScope);
+
       let localBackup = [];
       try {
-        localBackup = JSON.parse(localStorage.getItem('SICEKAS_SPPD_TEMPLATES_CACHE')) || [];
-      } catch (e) {}
+        localBackup = JSON.parse(localStorage.getItem(cacheKey)) || [];
+        if (!Array.isArray(localBackup)) localBackup = [];
+      } catch (e) {
+        localBackup = [];
+      }
 
-      if (!Array.isArray(localBackup) || localBackup.length === 0) {
+      if (!isAdmin) {
+        localBackup = localBackup.filter(item => doesSppdRecordBelongToUser(item, actor));
+      }
+
+      const canUseOzieSeed = targetScope.toLowerCase() === 'ozie' || (isAdmin && targetScope.toLowerCase() === 'all');
+      if (localBackup.length === 0 && canUseOzieSeed) {
         localBackup = this.getDefaultTemplates();
         try {
-          localStorage.setItem('SICEKAS_SPPD_TEMPLATES_CACHE', JSON.stringify(localBackup));
+          localStorage.setItem(cacheKey, JSON.stringify(localBackup));
         } catch (e) {}
       }
 
       try {
-        const u = username || 'all';
-        const url = `/api/sppd/templates?username=${encodeURIComponent(u)}&_t=${Date.now()}`;
+        const params = new URLSearchParams({
+          username: targetScope,
+          actor_username: actor.username,
+          actor_nip: actor.nip,
+          actor_nama: actor.nama,
+          _t: String(Date.now())
+        });
+        const url = `/api/sppd/templates?${params.toString()}`;
         const res = await fetch(url, { cache: 'no-store' });
+        if (res.status === 403) {
+          return [];
+        }
         if (res.ok) {
           const json = await res.json();
-          if (json.success && Array.isArray(json.data) && json.data.length > 0) {
-            // Merge D1 items with localBackup
+          if (json.success && Array.isArray(json.data)) {
+            const d1Items = isAdmin
+              ? json.data
+              : json.data.filter(item => doesSppdRecordBelongToUser(item, actor));
             const d1Map = new Map();
-            json.data.forEach(item => { if (item && item.id) d1Map.set(item.id, item); });
-            // Preserve local items not yet in D1
+            d1Items.forEach(item => { if (item && item.id) d1Map.set(item.id, item); });
+            // Only preserve genuinely unsynced local items created offline for this account
             localBackup.forEach(item => {
-              if (item && item.id && !d1Map.has(item.id)) d1Map.set(item.id, item);
+              if (item && item.id && item._pendingSync && !d1Map.has(item.id)) {
+                if (isAdmin || doesSppdRecordBelongToUser(item, actor)) {
+                  d1Map.set(item.id, item);
+                }
+              }
             });
             const merged = Array.from(d1Map.values());
             try {
-              localStorage.setItem('SICEKAS_SPPD_TEMPLATES_CACHE', JSON.stringify(merged));
+              localStorage.setItem(cacheKey, JSON.stringify(merged));
             } catch (storageErr) {}
             return merged;
           }
@@ -1586,91 +1699,135 @@ document.addEventListener('DOMContentLoaded', () => {
         console.warn('Fallback fetch SPPD templates from Cloudflare D1:', e);
       }
 
-      // Return local backup (or default templates)
-      return Array.isArray(localBackup) && localBackup.length > 0 ? localBackup : this.getDefaultTemplates();
+      return localBackup;
     },
 
     async saveSppdTemplate(item) {
-      // 1. Guaranteed Immediate Local Persistence (Never lost on reload)
-      let local = [];
-      try {
-        local = JSON.parse(localStorage.getItem('SICEKAS_SPPD_TEMPLATES_CACHE')) || [];
-      } catch (e) {}
-      const idx = local.findIndex(i => i && i.id === item.id);
-      if (idx >= 0) local[idx] = item;
-      else local.unshift(item);
-      try {
-        localStorage.setItem('SICEKAS_SPPD_TEMPLATES_CACHE', JSON.stringify(local));
-      } catch (storageErr) {}
+      const actor = getSppdActorContext();
+      const isAdmin = isSppdAdminUser(actor);
+      const ownerUsername = isAdmin ? (item.username || actor.username) : actor.username;
+      const cleanItem = {
+        ...item,
+        username: ownerUsername,
+        pegawai_nama: isAdmin ? (item.pegawai_nama || actor.nama) : actor.nama,
+        pegawai_nip: isAdmin ? (item.pegawai_nip || actor.nip) : actor.nip
+      };
+      delete cleanItem._pendingSync;
 
-      // 2. Cloudflare D1 Edge Persistence
+      const updateScopedCache = (entry) => {
+        const keys = new Set([getSppdTemplateCacheKey(ownerUsername)]);
+        if (isAdmin) keys.add(getSppdTemplateCacheKey('all'));
+        keys.forEach((k) => {
+          try {
+            let local = JSON.parse(localStorage.getItem(k)) || [];
+            if (!Array.isArray(local)) local = [];
+            const idx = local.findIndex(i => i && i.id === entry.id);
+            if (idx >= 0) local[idx] = entry;
+            else local.unshift(entry);
+            localStorage.setItem(k, JSON.stringify(local));
+          } catch (storageErr) {}
+        });
+      };
+
+      // Cloudflare D1 Edge Persistence
       try {
         const res = await fetch('/api/sppd/templates/save', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(item)
+          body: JSON.stringify({ ...cleanItem, actor })
         });
-        if (res.ok) {
-          const json = await res.json();
-          if (json.success) {
-            return json;
-          }
-        } else {
-          console.warn('API D1 Template Save returned non-ok status:', res.status);
+        const json = await res.json().catch(() => ({}));
+        if (res.ok && json.success) {
+          const savedEntry = json.item ? { ...cleanItem, ...json.item } : cleanItem;
+          updateScopedCache(savedEntry);
+          return json;
         }
+        return { success: false, error: json.error || `Gagal menyimpan template (${res.status})` };
       } catch (e) {
         console.warn('Network issue saving template to D1, preserved in local cache:', e);
-        return { success: true, id: item.id, isLocalFallback: true, error: e.message };
+        updateScopedCache({ ...cleanItem, _pendingSync: true });
+        return { success: true, id: cleanItem.id, isLocalFallback: true, error: e.message };
       }
-      return { success: true, id: item.id };
     },
 
     async deleteSppdTemplate(id) {
-      // 1. Remove from local storage immediately
-      try {
-        let local = JSON.parse(localStorage.getItem('SICEKAS_SPPD_TEMPLATES_CACHE')) || [];
-        local = local.filter(i => i && i.id !== id);
-        localStorage.setItem('SICEKAS_SPPD_TEMPLATES_CACHE', JSON.stringify(local));
-      } catch (storageErr) {}
+      const actor = getSppdActorContext();
+      const isAdmin = isSppdAdminUser(actor);
 
-      // 2. Remove from Cloudflare D1
+      const removeFromScopedCaches = () => {
+        const keys = new Set([getSppdTemplateCacheKey(actor.username)]);
+        if (isAdmin) keys.add(getSppdTemplateCacheKey('all'));
+        keys.forEach((k) => {
+          try {
+            let local = JSON.parse(localStorage.getItem(k)) || [];
+            if (!Array.isArray(local)) local = [];
+            local = local.filter(i => i && i.id !== id);
+            localStorage.setItem(k, JSON.stringify(local));
+          } catch (storageErr) {}
+        });
+      };
+
       try {
         const res = await fetch('/api/sppd/templates/delete', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ id })
+          body: JSON.stringify({ id, actor })
         });
-        if (res.ok) return await res.json();
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok || json.success === false) {
+          return { success: false, error: json.error || `Gagal menghapus template (${res.status})` };
+        }
+        removeFromScopedCaches();
+        return json;
       } catch (e) {
         console.warn('Error deleting template from D1:', e);
+        removeFromScopedCaches();
+        return { success: true, id, isLocalFallback: true };
       }
-      return { success: true, id };
     },
 
-    // 5c. SPPD & LPT Active Form Draft Auto-Save & Recovery
+    // 5c. SPPD & LPT Active Form Draft Auto-Save & Recovery (Per-Akun)
     async fetchSppdDraft(username) {
+      const actor = getSppdActorContext();
+      const isAdmin = isSppdAdminUser(actor);
+      const u = isAdmin ? (username || actor.username) : actor.username;
+      const draftKey = getSppdDraftStorageKey(u);
+
       try {
-        const u = username || 'ozie';
-        const res = await fetch(`/api/sppd/draft?username=${encodeURIComponent(u)}&_t=${Date.now()}`);
+        const params = new URLSearchParams({
+          username: u,
+          actor_username: actor.username,
+          actor_nip: actor.nip,
+          actor_nama: actor.nama,
+          _t: String(Date.now())
+        });
+        const res = await fetch(`/api/sppd/draft?${params.toString()}`, { cache: 'no-store' });
         if (res.ok) {
           const json = await res.json();
-          if (json.success && json.draft) return json.draft;
+          if (json.success && json.draft) {
+            try { localStorage.setItem(draftKey, JSON.stringify(json.draft)); } catch (e) {}
+            return json.draft;
+          }
         }
       } catch (e) {}
       try {
-        return JSON.parse(localStorage.getItem('SICEKAS_SPPD_ACTIVE_DRAFT')) || null;
+        return JSON.parse(localStorage.getItem(draftKey)) || null;
       } catch (e) { return null; }
     },
 
     async saveSppdDraft(username, draft) {
+      const actor = getSppdActorContext();
+      const isAdmin = isSppdAdminUser(actor);
+      const u = isAdmin ? (username || actor.username) : actor.username;
+      const draftKey = getSppdDraftStorageKey(u);
       try {
-        localStorage.setItem('SICEKAS_SPPD_ACTIVE_DRAFT', JSON.stringify(draft));
+        localStorage.setItem(draftKey, JSON.stringify(draft));
       } catch (e) {}
       try {
         await fetch('/api/sppd/draft', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ username: username || 'ozie', draft })
+          body: JSON.stringify({ username: u, draft, actor })
         });
       } catch (e) {}
     },
@@ -2060,11 +2217,19 @@ document.addEventListener('DOMContentLoaded', () => {
       if (topbarCategory) topbarCategory.textContent = 'ADMINISTRASI & PERJALANAN DINAS';
       if (topbarTitle) topbarTitle.textContent = 'SPPD dan LPT';
       if (topbarSubtitle) topbarSubtitle.textContent = 'Penerbitan Surat Perjalanan Dinas dan Laporan Pertanggungjawaban Pelaksanaan Tugas';
-      if (window.SppdTemplateController && typeof window.SppdTemplateController.loadTemplates === 'function') {
-        window.SppdTemplateController.loadTemplates();
-      }
       if (typeof window.populateSppdPegawaiDropdowns === 'function') {
         window.populateSppdPegawaiDropdowns();
+      }
+      if (typeof window.applySppdPegawaiAccessLock === 'function') {
+        window.applySppdPegawaiAccessLock();
+      }
+      if (window.SppdTemplateController) {
+        if (typeof window.SppdTemplateController.loadTemplates === 'function') {
+          window.SppdTemplateController.loadTemplates();
+        }
+        if (typeof window.SppdTemplateController.restoreDraftFromStorage === 'function') {
+          window.SppdTemplateController.restoreDraftFromStorage();
+        }
       }
     } else if (targetView === 'jadwal-kegiatan') {
       if (viewJadwalKegiatan) {
@@ -6432,12 +6597,94 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     }
 
-    // Trigger sync to live document preview
+    // Trigger access lock & sync to live document preview
+    if (typeof applySppdPegawaiAccessLock === 'function') {
+      applySppdPegawaiAccessLock();
+    }
     if (typeof syncSppdLptData === 'function') {
       syncSppdLptData();
     }
   };
 
+  const applySppdPegawaiAccessLock = () => {
+    const actor = getSppdActorContext();
+    const isAdmin = isSppdAdminUser(actor);
+    const sppdSel = document.getElementById('sppdInputPegawai');
+    const lpt1Sel = document.getElementById('lptSelectPetugas1');
+    const hintEl = document.getElementById('sppdPegawaiAccessHint');
+
+    const findMatchingOptVal = (sel) => {
+      if (!sel || !sel.options) return '';
+      const aUser = String(actor.username || '').trim().toLowerCase();
+      const aNipNorm = normalizeSppdNip(actor.nip);
+      const aNamaClean = cleanSppdNama(actor.nama);
+      for (let i = 0; i < sel.options.length; i++) {
+        const opt = sel.options[i];
+        if (!opt.value || opt.value === 'CUSTOM') continue;
+        const optNipNorm = normalizeSppdNip(opt.getAttribute('data-nip') || '');
+        const optNamaClean = cleanSppdNama(opt.value);
+        if (aNipNorm && optNipNorm && aNipNorm === optNipNorm) return opt.value;
+        if (aNamaClean && optNamaClean && (optNamaClean === aNamaClean || optNamaClean.includes(aNamaClean) || aNamaClean.includes(optNamaClean))) {
+          return opt.value;
+        }
+        if (aUser && opt.textContent.toLowerCase().includes(aUser)) return opt.value;
+      }
+      return '';
+    };
+
+    const syncSelectWidget = (sel, locked) => {
+      if (!sel) return;
+      sel.disabled = !!locked;
+      if (window.SearchableSelect && window.SearchableSelect.instances) {
+        const inst = window.SearchableSelect.instances.get(sel);
+        if (inst && typeof inst.rebuild === 'function') inst.rebuild();
+      }
+      const wrap = sel.closest('.searchable-select-wrap');
+      if (wrap) {
+        wrap.classList.toggle('is-disabled', !!locked);
+        const trig = wrap.querySelector('.searchable-select-trigger');
+        if (trig) {
+          trig.style.opacity = locked ? '0.78' : '';
+          trig.style.cursor = locked ? 'not-allowed' : '';
+        }
+      }
+    };
+
+    if (sppdSel) {
+      const ownVal = findMatchingOptVal(sppdSel);
+      if (!isAdmin) {
+        if (ownVal) sppdSel.value = ownVal;
+        syncSelectWidget(sppdSel, true);
+      } else {
+        if (!sppdSel.value && ownVal) sppdSel.value = ownVal;
+        syncSelectWidget(sppdSel, false);
+      }
+    }
+
+    if (lpt1Sel) {
+      const ownLptVal = findMatchingOptVal(lpt1Sel);
+      if (!isAdmin) {
+        if (ownLptVal) {
+          lpt1Sel.value = ownLptVal;
+          lpt1Sel.dataset.userEdited = 'true';
+        }
+        syncSelectWidget(lpt1Sel, true);
+      } else {
+        syncSelectWidget(lpt1Sel, false);
+      }
+    }
+
+    if (hintEl) {
+      if (!isAdmin) {
+        hintEl.style.display = 'flex';
+        hintEl.textContent = `🔒 Terkunci ke akun ${actor.nama || actor.username} — selain Admin tidak dapat mengakses SPPD petugas lain.`;
+      } else {
+        hintEl.style.display = 'none';
+      }
+    }
+  };
+
+  window.applySppdPegawaiAccessLock = applySppdPegawaiAccessLock;
   window.populateSppdPegawaiDropdowns = populateSppdPegawaiDropdowns;
 
 
@@ -9436,11 +9683,37 @@ document.addEventListener('DOMContentLoaded', () => {
         };
       }
 
-      // Ensure default state is blank on initial load (clear any legacy demo draft)
-      try { localStorage.removeItem('SICEKAS_SPPD_ACTIVE_DRAFT'); } catch (e) {}
+      // Clear legacy un-scoped draft/cache keys (per-account storage is managed per user)
+      try {
+        localStorage.removeItem('SICEKAS_SPPD_ACTIVE_DRAFT');
+        localStorage.removeItem('SICEKAS_SPPD_TEMPLATES_CACHE');
+      } catch (e) {}
 
-      // 1. Initial Load Templates (instant local cache + background Cloud D1 sync)
+      // Debounced auto-save active SPPD/LPT/DOK form state per logged-in account
+      const sppdViewEl = document.getElementById('view-sppd-lpt');
+      if (sppdViewEl && !sppdViewEl.dataset.draftBound) {
+        sppdViewEl.dataset.draftBound = 'true';
+        const scheduleDraftSave = () => {
+          if (this._draftTimer) clearTimeout(this._draftTimer);
+          this._draftTimer = setTimeout(() => {
+            this.saveCurrentDraftToStorage();
+          }, 700);
+        };
+        sppdViewEl.addEventListener('input', (e) => {
+          if (e.target && e.target.closest('#sppdSidebarSections, #lptSidebarSections, #dokSidebarSections, #sppdInputNoSurat, #sppdLptSelectForm')) {
+            scheduleDraftSave();
+          }
+        });
+        sppdViewEl.addEventListener('change', (e) => {
+          if (e.target && e.target.closest('#sppdSidebarSections, #lptSidebarSections, #dokSidebarSections, #sppdInputNoSurat, #sppdLptSelectForm')) {
+            scheduleDraftSave();
+          }
+        });
+      }
+
+      // 1. Initial Load Templates & Per-Account Draft
       await this.loadTemplates();
+      await this.restoreDraftFromStorage();
     },
 
     switchTab(type) {
@@ -9468,14 +9741,183 @@ document.addEventListener('DOMContentLoaded', () => {
     },
 
     getCurrentUsername() {
-      try {
-        const stored = localStorage.getItem('SICEKAS_CURRENT_USER');
-        if (stored) {
-          const parsed = JSON.parse(stored);
-          if (parsed && parsed.username) return parsed.username;
+      return getSppdActorContext().username || 'ozie';
+    },
+
+    getScopedTemplates() {
+      const actor = getSppdActorContext();
+      if (isSppdAdminUser(actor)) return this.templates;
+      return this.templates.filter(t => doesSppdRecordBelongToUser(t, actor));
+    },
+
+    syncSelectWidgets(ids = []) {
+      if (!window.SearchableSelect || !window.SearchableSelect.instances) return;
+      ids.forEach((id) => {
+        const el = typeof id === 'string' ? document.getElementById(id) : id;
+        if (!el) return;
+        const inst = window.SearchableSelect.instances.get(el);
+        if (inst && typeof inst.rebuild === 'function') inst.rebuild();
+      });
+    },
+
+    collectSppdFormSnapshot() {
+      const actor = getSppdActorContext();
+      const isAdmin = isSppdAdminUser(actor);
+      const pegawaiEl = document.getElementById('sppdInputPegawai');
+      const optUser = (pegawaiEl && pegawaiEl.selectedIndex >= 0) ? pegawaiEl.options[pegawaiEl.selectedIndex] : null;
+      const pegawai = isAdmin ? (pegawaiEl ? pegawaiEl.value : '') : (actor.nama || (pegawaiEl ? pegawaiEl.value : ''));
+      const nip = isAdmin ? (optUser ? (optUser.getAttribute('data-nip') || '') : '') : (actor.nip || (optUser ? (optUser.getAttribute('data-nip') || '') : ''));
+
+      const pengikutList = [];
+      for (let i = 1; i <= 4; i++) {
+        const select = document.getElementById(`sppdPengikutSelect${i}`);
+        const inNama = document.getElementById(`sppdPengikutInputNama${i}`);
+        const inNip = document.getElementById(`sppdPengikutInputNip${i}`);
+        const inKet = document.getElementById(`sppdPengikutInputKet${i}`);
+        if (select && select.value) {
+          pengikutList.push({
+            index: i,
+            selectVal: select.value,
+            customNama: inNama ? inNama.value : '',
+            customNip: inNip ? inNip.value : '',
+            customKet: inKet ? inKet.value : ''
+          });
         }
-      } catch (e) {}
-      return 'ozie';
+      }
+
+      const lptData = {
+        dasar: document.getElementById('lptInputDasar')?.value || '',
+        tujuan: document.getElementById('lptInputTujuanPerjalanan')?.value || '',
+        tanggal_laporan: document.getElementById('lptInputTanggalLaporan')?.value || '',
+        proses: document.getElementById('lptInputProses')?.value || '',
+        masalah: document.getElementById('lptInputMasalah')?.value || '',
+        kesimpulan: document.getElementById('lptInputKesimpulan')?.value || '',
+        petugas1: isAdmin ? (document.getElementById('lptSelectPetugas1')?.value || '') : (actor.nama || document.getElementById('lptSelectPetugas1')?.value || ''),
+        petugas2: document.getElementById('lptSelectPetugas2')?.value || '',
+        petugas3: document.getElementById('lptSelectPetugas3')?.value || '',
+        petugas4: document.getElementById('lptSelectPetugas4')?.value || '',
+        petugas5: document.getElementById('lptSelectPetugas5')?.value || '',
+        toggle2: document.getElementById('lptTogglePetugas2')?.checked || false,
+        toggle3: document.getElementById('lptTogglePetugas3')?.checked || false,
+        toggle4: document.getElementById('lptTogglePetugas4')?.checked || false,
+        toggle5: document.getElementById('lptTogglePetugas5')?.checked || false,
+        customNama1: document.getElementById('lptInputCustomNama1')?.value || '',
+        customNip1: document.getElementById('lptInputCustomNip1')?.value || '',
+        customNama2: document.getElementById('lptInputCustomNama2')?.value || '',
+        customNip2: document.getElementById('lptInputCustomNip2')?.value || '',
+        customNama3: document.getElementById('lptInputCustomNama3')?.value || '',
+        customNip3: document.getElementById('lptInputCustomNip3')?.value || '',
+        customNama4: document.getElementById('lptInputCustomNama4')?.value || '',
+        customNip4: document.getElementById('lptInputCustomNip4')?.value || '',
+        customNama5: document.getElementById('lptInputCustomNama5')?.value || '',
+        customNip5: document.getElementById('lptInputCustomNip5')?.value || '',
+        table_enabled: !!(typeof lptTableState !== 'undefined' && lptTableState && lptTableState.enabled),
+        table_headers: (typeof lptTableState !== 'undefined' && lptTableState) ? [...lptTableState.headers] : [],
+        table_rows: (typeof lptTableState !== 'undefined' && lptTableState) ? JSON.parse(JSON.stringify(lptTableState.rows)) : []
+      };
+
+      return {
+        username: actor.username,
+        form_mode: document.getElementById('sppdLptSelectForm')?.value || 'sppd',
+        no_surat: document.getElementById('sppdInputNoSurat')?.value || '',
+        tgl_berangkat: document.getElementById('sppdInputTglBerangkat')?.value || '',
+        tgl_kembali: document.getElementById('sppdInputTglKembali')?.value || '',
+        pegawai_nama: pegawai,
+        pegawai_nip: nip,
+        maksud_kegiatan: document.getElementById('sppdInputMaksud')?.value || '',
+        tempat_berangkat: document.getElementById('sppdInputTempatBerangkat')?.value || 'Puskesmas Banjaran Kota',
+        tempat_tujuan: document.getElementById('sppdInputTujuan')?.value || '',
+        pengikut_data: pengikutList,
+        lpt_data: lptData,
+        dok_judul: document.getElementById('dokInputJudulKegiatan')?.value || '',
+        dok_layout: document.getElementById('dokSelectLayout')?.value || 'grid-2'
+      };
+    },
+
+    saveCurrentDraftToStorage() {
+      const actor = getSppdActorContext();
+      const snapshot = this.collectSppdFormSnapshot();
+      snapshot.saved_at = new Date().toISOString();
+      CloudflareDB.saveSppdDraft(actor.username, snapshot);
+    },
+
+    async restoreDraftFromStorage() {
+      const actor = getSppdActorContext();
+      const uLower = String(actor.username || '').trim().toLowerCase();
+      const switchedAccount = Boolean(this._activeDraftUser && this._activeDraftUser !== uLower);
+      this._activeDraftUser = uLower;
+
+      const draft = await CloudflareDB.fetchSppdDraft(actor.username);
+      if (draft && !isSppdAdminUser(actor) && draft.username && String(draft.username).trim().toLowerCase() !== uLower) {
+        return;
+      }
+
+      if (draft && typeof draft === 'object') {
+        if (sppdInputNoSurat && typeof draft.no_surat === 'string') sppdInputNoSurat.value = draft.no_surat;
+        if (sppdInputTglBerangkat && typeof draft.tgl_berangkat === 'string') sppdInputTglBerangkat.value = draft.tgl_berangkat;
+        if (sppdInputTglKembali && typeof draft.tgl_kembali === 'string') sppdInputTglKembali.value = draft.tgl_kembali;
+        if (sppdInputPegawai && isSppdAdminUser(actor) && draft.pegawai_nama) sppdInputPegawai.value = draft.pegawai_nama;
+        if (sppdInputMaksud && typeof draft.maksud_kegiatan === 'string') sppdInputMaksud.value = draft.maksud_kegiatan;
+        if (sppdInputTempatBerangkat && draft.tempat_berangkat) sppdInputTempatBerangkat.value = draft.tempat_berangkat;
+        if (sppdInputTujuan && typeof draft.tempat_tujuan === 'string') sppdInputTujuan.value = draft.tempat_tujuan;
+
+        for (let i = 1; i <= 4; i++) {
+          const select = document.getElementById(`sppdPengikutSelect${i}`);
+          const customDiv = document.getElementById(`sppdPengikutCustomWrap${i}`);
+          const inNama = document.getElementById(`sppdPengikutInputNama${i}`);
+          const inNip = document.getElementById(`sppdPengikutInputNip${i}`);
+          const inKet = document.getElementById(`sppdPengikutInputKet${i}`);
+          if (select) select.value = '';
+          if (customDiv) customDiv.style.display = 'none';
+          if (inNama) inNama.value = '';
+          if (inNip) inNip.value = '';
+          if (inKet) inKet.value = '';
+        }
+        if (Array.isArray(draft.pengikut_data)) {
+          draft.pengikut_data.forEach(p => {
+            const select = document.getElementById(`sppdPengikutSelect${p.index}`);
+            const customDiv = document.getElementById(`sppdPengikutCustomWrap${p.index}`);
+            const inNama = document.getElementById(`sppdPengikutInputNama${p.index}`);
+            const inNip = document.getElementById(`sppdPengikutInputNip${p.index}`);
+            const inKet = document.getElementById(`sppdPengikutInputKet${p.index}`);
+            if (select && p.selectVal) {
+              select.value = p.selectVal;
+              if (p.selectVal === 'CUSTOM' && customDiv) {
+                customDiv.style.display = 'flex';
+                if (inNama) inNama.value = p.customNama || '';
+                if (inNip) inNip.value = p.customNip || '';
+                if (inKet) inKet.value = p.customKet || '';
+              }
+            }
+          });
+        }
+        if (draft.lpt_data) {
+          const lpt = draft.lpt_data;
+          const setEl = (id, val, markEdited = false) => {
+            const el = document.getElementById(id);
+            if (el && typeof val === 'string') {
+              el.value = val;
+              if (markEdited && val) el.dataset.userEdited = 'true';
+            }
+          };
+          setEl('lptInputDasar', lpt.dasar, true);
+          setEl('lptInputTujuanPerjalanan', lpt.tujuan, true);
+          setEl('lptInputTanggalLaporan', lpt.tanggal_laporan, true);
+          setEl('lptInputProses', lpt.proses);
+          setEl('lptInputMasalah', lpt.masalah);
+          setEl('lptInputKesimpulan', lpt.kesimpulan);
+        }
+      } else if (switchedAccount) {
+        if (sppdInputNoSurat) sppdInputNoSurat.value = '';
+        if (sppdInputTglBerangkat) sppdInputTglBerangkat.value = '';
+        if (sppdInputTglKembali) sppdInputTglKembali.value = '';
+        if (sppdInputMaksud) sppdInputMaksud.value = '';
+        if (sppdInputTujuan) sppdInputTujuan.value = '';
+      }
+
+      if (typeof applySppdPegawaiAccessLock === 'function') applySppdPegawaiAccessLock();
+      this.syncSelectWidgets(['sppdInputPegawai', 'sppdPengikutSelect1', 'sppdPengikutSelect2', 'sppdPengikutSelect3', 'sppdPengikutSelect4', 'lptSelectPetugas1']);
+      if (typeof syncSppdLptData === 'function') syncSppdLptData();
     },
 
     openModal(preferredTab) {
@@ -9504,28 +9946,37 @@ document.addEventListener('DOMContentLoaded', () => {
     },
 
     async loadTemplates() {
-      // 1. Instant hydration from local cache
-      try {
-        const cached = JSON.parse(localStorage.getItem('SICEKAS_SPPD_TEMPLATES_CACHE')) || [];
-        if (Array.isArray(cached) && cached.length > 0) {
-          this.templates = cached;
-          this.render();
-        }
-      } catch (e) {}
+      const actor = getSppdActorContext();
+      const isAdmin = isSppdAdminUser(actor);
+      const fetchScope = isAdmin ? 'all' : actor.username;
+      const cacheKey = getSppdTemplateCacheKey(fetchScope);
 
-      // 2. Fetch fresh from Cloudflare D1
-      const u = this.getCurrentUsername();
-      const list = await CloudflareDB.fetchSppdTemplates(u);
-      if (Array.isArray(list) && list.length > 0) {
-        this.templates = list;
+      // 1. Instant hydration strictly from this account's scoped cache
+      try {
+        const rawCached = JSON.parse(localStorage.getItem(cacheKey)) || [];
+        const scopedCached = Array.isArray(rawCached)
+          ? (isAdmin ? rawCached : rawCached.filter(t => doesSppdRecordBelongToUser(t, actor)))
+          : [];
+        this.templates = scopedCached;
+        this.render();
+      } catch (e) {
+        this.templates = [];
+        this.render();
+      }
+
+      // 2. Fetch fresh from Cloudflare D1 (always update even if empty so old account data never lingers)
+      const list = await CloudflareDB.fetchSppdTemplates(fetchScope);
+      if (Array.isArray(list)) {
+        this.templates = isAdmin ? list : list.filter(t => doesSppdRecordBelongToUser(t, actor));
         this.render();
       }
     },
 
     updateBadges() {
-      const sppdList = this.templates.filter(t => (t.template_type || 'sppd') === 'sppd');
-      const lptList = this.templates.filter(t => t.template_type === 'lpt');
-      const dokList = this.templates.filter(t => t.template_type === 'dok');
+      const scoped = this.getScopedTemplates();
+      const sppdList = scoped.filter(t => (t.template_type || 'sppd') === 'sppd');
+      const lptList = scoped.filter(t => t.template_type === 'lpt');
+      const dokList = scoped.filter(t => t.template_type === 'dok');
       const totalAll = sppdList.length + lptList.length + dokList.length;
 
       if (this.tabBadgeSppd) this.tabBadgeSppd.textContent = `${sppdList.length}/${MAX_TEMPLATES_PER_TYPE}`;
@@ -9548,13 +9999,22 @@ document.addEventListener('DOMContentLoaded', () => {
     },
 
     renderSidebarLists() {
+      const actor = getSppdActorContext();
+      const isAdmin = isSppdAdminUser(actor);
+      const scopedTemplates = this.getScopedTemplates();
+      const formatOwnerMeta = (t) => {
+        if (!isAdmin) return '';
+        const owner = t.pegawai_nama || t.username || '';
+        return owner ? `<span style="color:#94a3b8;font-size:10px;display:block;margin-top:2px;">👤 ${escapeHtmlHelper(owner)}</span>` : '';
+      };
+
       // 1. SPPD Sidebar List
       if (this.sppdContainer) {
-        const sppdItems = this.templates.filter(t => (t.template_type || 'sppd') === 'sppd');
+        const sppdItems = scopedTemplates.filter(t => (t.template_type || 'sppd') === 'sppd');
         if (sppdItems.length === 0) {
           this.sppdContainer.innerHTML = `
             <div class="sppd-template-empty" style="font-size: 11px; color: #94a3b8; text-align: center; padding: 10px 4px;">
-              Belum ada template SPPD (0/${MAX_TEMPLATES_PER_TYPE}). Klik <strong>"+ Simpan Template"</strong> di atas.
+              Belum ada template SPPD untuk akun ini (0/${MAX_TEMPLATES_PER_TYPE}). Klik <strong>"+ Simpan Template"</strong> di atas.
             </div>
           `;
         } else {
@@ -9572,6 +10032,7 @@ document.addEventListener('DOMContentLoaded', () => {
                   </div>
                   <div class="sppd-template-sub">
                     ${tujuan !== '-' ? `📍 ${tujuan}` : ''} ${maksud !== '-' ? `• ${maksud}` : ''}
+                    ${formatOwnerMeta(t)}
                   </div>
                 </div>
                 <div class="sppd-template-actions">
@@ -9596,11 +10057,11 @@ document.addEventListener('DOMContentLoaded', () => {
 
       // 2. LPT Sidebar List
       if (this.lptContainer) {
-        const lptItems = this.templates.filter(t => t.template_type === 'lpt');
+        const lptItems = scopedTemplates.filter(t => t.template_type === 'lpt');
         if (lptItems.length === 0) {
           this.lptContainer.innerHTML = `
             <div class="sppd-template-empty" style="font-size: 11px; color: #94a3b8; text-align: center; padding: 10px 4px;">
-              Belum ada template LPT (0/${MAX_TEMPLATES_PER_TYPE}). Klik <strong>"+ Simpan Template LPT"</strong> di atas.
+              Belum ada template LPT untuk akun ini (0/${MAX_TEMPLATES_PER_TYPE}). Klik <strong>"+ Simpan Template LPT"</strong> di atas.
             </div>
           `;
         } else {
@@ -9618,6 +10079,7 @@ document.addEventListener('DOMContentLoaded', () => {
                   </div>
                   <div class="sppd-template-sub">
                     ${tujuan !== '-' ? `🎯 ${tujuan}` : ''}
+                    ${formatOwnerMeta(t)}
                   </div>
                 </div>
                 <div class="sppd-template-actions">
@@ -9642,11 +10104,11 @@ document.addEventListener('DOMContentLoaded', () => {
 
       // 3. Dokumentasi Sidebar List
       if (this.dokContainer) {
-        const dokItems = this.templates.filter(t => t.template_type === 'dok');
+        const dokItems = scopedTemplates.filter(t => t.template_type === 'dok');
         if (dokItems.length === 0) {
           this.dokContainer.innerHTML = `
             <div class="sppd-template-empty" style="font-size: 11px; color: #94a3b8; text-align: center; padding: 10px 4px;">
-              Belum ada template foto kegiatan (0/${MAX_TEMPLATES_PER_TYPE}). Klik <strong>"+ Simpan Template Foto"</strong> di atas.
+              Belum ada template foto kegiatan untuk akun ini (0/${MAX_TEMPLATES_PER_TYPE}). Klik <strong>"+ Simpan Template Foto"</strong> di atas.
             </div>
           `;
         } else {
@@ -9664,6 +10126,7 @@ document.addEventListener('DOMContentLoaded', () => {
                   </div>
                   <div class="sppd-template-sub">
                     ${photoCount} Foto • Tata Letak: ${dok.layout || 'grid-2'}
+                    ${formatOwnerMeta(t)}
                   </div>
                 </div>
                 <div class="sppd-template-actions">
@@ -9709,19 +10172,22 @@ document.addEventListener('DOMContentLoaded', () => {
     renderEvidenceGrid() {
       if (!this.evidenceGrid) return;
 
+      const actor = getSppdActorContext();
+      const isAdmin = isSppdAdminUser(actor);
       const q = this.searchFilter;
       const type = this.activeTab || 'sppd';
-      const typedTemplates = this.templates.filter(t => (t.template_type || 'sppd') === type);
+      const typedTemplates = this.getScopedTemplates().filter(t => (t.template_type || 'sppd') === type);
 
       const filtered = typedTemplates.filter(t => {
         if (!q) return true;
         const name = (t.nama_template || '').toLowerCase();
         const keg = (t.maksud_kegiatan || '').toLowerCase();
         const peg = (t.pegawai_nama || '').toLowerCase();
+        const uname = (t.username || '').toLowerCase();
         const tuj = (t.tempat_tujuan || '').toLowerCase();
         const lpt = t.lpt_data ? JSON.stringify(t.lpt_data).toLowerCase() : '';
         const dok = t.dok_data ? (t.dok_data.judul || '').toLowerCase() : '';
-        return name.includes(q) || keg.includes(q) || peg.includes(q) || tuj.includes(q) || lpt.includes(q) || dok.includes(q);
+        return name.includes(q) || keg.includes(q) || peg.includes(q) || uname.includes(q) || tuj.includes(q) || lpt.includes(q) || dok.includes(q);
       });
 
       const typeTitle = type === 'lpt' ? 'Template LPT' : (type === 'dok' ? 'Template Foto Kegiatan' : 'Template SPPD');
@@ -9980,11 +10446,15 @@ document.addEventListener('DOMContentLoaded', () => {
 
     async saveCurrentAsTemplate(forcedType) {
       try {
+        const actor = getSppdActorContext();
+        const isAdmin = isSppdAdminUser(actor);
         const targetType = forcedType || this.activeTab || 'sppd';
-        const currentList = this.templates.filter(t => (t.template_type || 'sppd') === targetType);
+        const ownTypedList = this.getScopedTemplates().filter(t =>
+          (t.template_type || 'sppd') === targetType && doesSppdRecordBelongToUser(t, actor)
+        );
 
-        // Check 30 Template Limit for this specific type
-        if (currentList.length >= MAX_TEMPLATES_PER_TYPE) {
+        // Check 30 Template Limit for this user and template type
+        if (ownTypedList.length >= MAX_TEMPLATES_PER_TYPE) {
           const typeLabel = targetType === 'lpt' ? 'LPT' : (targetType === 'dok' ? 'Foto Kegiatan' : 'SPPD');
           if (typeof Swal !== 'undefined') {
             Swal.fire({
@@ -10049,68 +10519,7 @@ document.addEventListener('DOMContentLoaded', () => {
           if (!templateName.trim()) return;
         }
 
-        // Gather Data safely according to targetType
-        const pegawaiEl = document.getElementById('sppdInputPegawai');
-        const optUser = (pegawaiEl && pegawaiEl.selectedIndex >= 0) ? pegawaiEl.options[pegawaiEl.selectedIndex] : null;
-
-        // SPPD Details
-        const noSurat = document.getElementById('sppdInputNoSurat')?.value || '';
-        const tglBerangkat = document.getElementById('sppdInputTglBerangkat')?.value || '';
-        const tglKembali = document.getElementById('sppdInputTglKembali')?.value || '';
-        const pegawai = pegawaiEl ? pegawaiEl.value : '';
-        const nip = optUser ? (optUser.getAttribute('data-nip') || '') : '';
-        const maksud = document.getElementById('sppdInputMaksud')?.value || '';
-        const tempatBerangkat = document.getElementById('sppdInputTempatBerangkat')?.value || '';
-        const tujuan = document.getElementById('sppdInputTujuan')?.value || '';
-
-        const pengikutList = [];
-        for (let i = 1; i <= 4; i++) {
-          const select = document.getElementById(`sppdPengikutSelect${i}`);
-          const inNama = document.getElementById(`sppdPengikutInputNama${i}`);
-          const inNip = document.getElementById(`sppdPengikutInputNip${i}`);
-          const inKet = document.getElementById(`sppdPengikutInputKet${i}`);
-          if (select && select.value) {
-            pengikutList.push({
-              index: i,
-              selectVal: select.value,
-              customNama: inNama ? inNama.value : '',
-              customNip: inNip ? inNip.value : '',
-              customKet: inKet ? inKet.value : ''
-            });
-          }
-        }
-
-        // LPT Details (Termasuk Tanggal Laporan, 5 Petugas & Dynamic Table)
-        const lptData = {
-          dasar: document.getElementById('lptInputDasar')?.value || '',
-          tujuan: document.getElementById('lptInputTujuanPerjalanan')?.value || '',
-          tanggal_laporan: document.getElementById('lptInputTanggalLaporan')?.value || '',
-          proses: document.getElementById('lptInputProses')?.value || '',
-          masalah: document.getElementById('lptInputMasalah')?.value || '',
-          kesimpulan: document.getElementById('lptInputKesimpulan')?.value || '',
-          petugas1: document.getElementById('lptSelectPetugas1')?.value || '',
-          petugas2: document.getElementById('lptSelectPetugas2')?.value || '',
-          petugas3: document.getElementById('lptSelectPetugas3')?.value || '',
-          petugas4: document.getElementById('lptSelectPetugas4')?.value || '',
-          petugas5: document.getElementById('lptSelectPetugas5')?.value || '',
-          toggle2: document.getElementById('lptTogglePetugas2')?.checked || false,
-          toggle3: document.getElementById('lptTogglePetugas3')?.checked || false,
-          toggle4: document.getElementById('lptTogglePetugas4')?.checked || false,
-          toggle5: document.getElementById('lptTogglePetugas5')?.checked || false,
-          customNama1: document.getElementById('lptInputCustomNama1')?.value || '',
-          customNip1: document.getElementById('lptInputCustomNip1')?.value || '',
-          customNama2: document.getElementById('lptInputCustomNama2')?.value || '',
-          customNip2: document.getElementById('lptInputCustomNip2')?.value || '',
-          customNama3: document.getElementById('lptInputCustomNama3')?.value || '',
-          customNip3: document.getElementById('lptInputCustomNip3')?.value || '',
-          customNama4: document.getElementById('lptInputCustomNama4')?.value || '',
-          customNip4: document.getElementById('lptInputCustomNip4')?.value || '',
-          customNama5: document.getElementById('lptInputCustomNama5')?.value || '',
-          customNip5: document.getElementById('lptInputCustomNip5')?.value || '',
-          table_enabled: !!(lptTableState && lptTableState.enabled),
-          table_headers: lptTableState ? [...lptTableState.headers] : [],
-          table_rows: lptTableState ? JSON.parse(JSON.stringify(lptTableState.rows)) : []
-        };
+        const snapshot = this.collectSppdFormSnapshot();
 
         // Dokumentasi Details - Pastikan file gambar tersimpan di Cloudflare R2
         const photoCards = Array.from(document.querySelectorAll('#dokPhotoContainer .dok-photo-card'));
@@ -10150,8 +10559,8 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         const dokData = {
-          judul: document.getElementById('dokInputJudulKegiatan')?.value || '',
-          layout: document.getElementById('dokSelectLayout')?.value || 'grid-2',
+          judul: snapshot.dok_judul,
+          layout: snapshot.dok_layout,
           photos: dokPhotos
         };
 
@@ -10159,17 +10568,17 @@ document.addEventListener('DOMContentLoaded', () => {
           id: `tmpl-${Date.now()}-${Math.random().toString(36).substr(2, 6)}`,
           template_type: targetType,
           nama_template: templateName,
-          username: this.getCurrentUsername(),
-          no_surat: noSurat,
-          tgl_berangkat: tglBerangkat,
-          tgl_kembali: tglKembali,
-          pegawai_nama: pegawai,
-          pegawai_nip: nip,
-          maksud_kegiatan: maksud,
-          tempat_berangkat: tempatBerangkat || 'Puskesmas Banjaran Kota',
-          tempat_tujuan: tujuan,
-          pengikut_data: pengikutList,
-          lpt_data: lptData,
+          username: actor.username,
+          no_surat: snapshot.no_surat,
+          tgl_berangkat: snapshot.tgl_berangkat,
+          tgl_kembali: snapshot.tgl_kembali,
+          pegawai_nama: isAdmin ? snapshot.pegawai_nama : (actor.nama || snapshot.pegawai_nama),
+          pegawai_nip: isAdmin ? snapshot.pegawai_nip : (actor.nip || snapshot.pegawai_nip),
+          maksud_kegiatan: snapshot.maksud_kegiatan,
+          tempat_berangkat: snapshot.tempat_berangkat || 'Puskesmas Banjaran Kota',
+          tempat_tujuan: snapshot.tempat_tujuan,
+          pengikut_data: snapshot.pengikut_data,
+          lpt_data: snapshot.lpt_data,
           dok_data: dokData,
           is_favorite: 0,
           created_at: new Date().toISOString()
@@ -10180,9 +10589,14 @@ document.addEventListener('DOMContentLoaded', () => {
         this.render();
 
         const res = await CloudflareDB.saveSppdTemplate(payload);
+        if (!res || res.success === false) {
+          this.templates = this.templates.filter(t => t.id !== payload.id);
+          this.render();
+          throw new Error((res && res.error) || 'Akses ditolak saat menyimpan template.');
+        }
 
         const typeLabel = targetType === 'lpt' ? 'LPT' : (targetType === 'dok' ? 'Foto Kegiatan' : 'SPPD');
-        const countNow = this.templates.filter(t => (t.template_type || 'sppd') === targetType).length;
+        const countNow = this.getScopedTemplates().filter(t => (t.template_type || 'sppd') === targetType).length;
 
         if (res && res.isLocalFallback) {
           if (typeof showToast === 'function') {
@@ -10214,6 +10628,15 @@ document.addEventListener('DOMContentLoaded', () => {
       const tmpl = this.templates.find(t => t.id === templateId);
       if (!tmpl) return;
 
+      const actor = getSppdActorContext();
+      const isAdmin = isSppdAdminUser(actor);
+      if (!isAdmin && !doesSppdRecordBelongToUser(tmpl, actor)) {
+        if (typeof showToast === 'function') {
+          showToast('Akses Ditolak: Selain Admin hanya dapat menggunakan template SPPD milik sendiri!', 'error');
+        }
+        return;
+      }
+
       const type = tmpl.template_type || 'sppd';
 
       if (type === 'sppd') {
@@ -10232,7 +10655,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (sppdInputTglKembali && tmpl.tgl_kembali) {
           sppdInputTglKembali.value = tmpl.tgl_kembali;
         }
-        if (sppdInputPegawai && tmpl.pegawai_nama) {
+        if (sppdInputPegawai && isAdmin && tmpl.pegawai_nama) {
           sppdInputPegawai.value = tmpl.pegawai_nama;
         }
         if (sppdInputMaksud && tmpl.maksud_kegiatan) {
@@ -10280,6 +10703,9 @@ document.addEventListener('DOMContentLoaded', () => {
             }
           });
         }
+
+        if (typeof applySppdPegawaiAccessLock === 'function') applySppdPegawaiAccessLock();
+        this.syncSelectWidgets(['sppdLptSelectForm', 'sppdInputPegawai', 'sppdPengikutSelect1', 'sppdPengikutSelect2', 'sppdPengikutSelect3', 'sppdPengikutSelect4']);
 
         // Realtime sync document preview & LPT
         syncSppdLptData();
@@ -10333,6 +10759,7 @@ document.addEventListener('DOMContentLoaded', () => {
           }
           // Restore 5 Officers & Toggles
           for (let i = 1; i <= 5; i++) {
+            if (i === 1 && !isAdmin) continue;
             const petVal = lpt[`petugas${i}`];
             if (petVal) {
               const el = document.getElementById(`lptSelectPetugas${i}`);
@@ -10356,7 +10783,10 @@ document.addEventListener('DOMContentLoaded', () => {
             }
             syncLptOfficer(i);
           }
+          if (typeof applySppdPegawaiAccessLock === 'function') applySppdPegawaiAccessLock();
+          if (!isAdmin) syncLptOfficer(1);
           updateLptPetugasVisibility();
+          this.syncSelectWidgets(['sppdLptSelectForm', 'lptSelectPetugas1', 'lptSelectPetugas2', 'lptSelectPetugas3']);
 
           // Restore Dynamic Table (Sesuai Gambar 1)
           if (typeof lpt.table_enabled !== 'undefined' || lpt.table_data) {
@@ -10410,7 +10840,7 @@ document.addEventListener('DOMContentLoaded', () => {
             });
             updateDokEmptyState();
           }
-
+          this.syncSelectWidgets(['sppdLptSelectForm', 'dokSelectLayout']);
         }
       }
 
@@ -10424,6 +10854,13 @@ document.addEventListener('DOMContentLoaded', () => {
     async deleteTemplate(templateId) {
       const tmpl = this.templates.find(t => t.id === templateId);
       const name = tmpl ? tmpl.nama_template : 'Template';
+      const actor = getSppdActorContext();
+      if (!isSppdAdminUser(actor) && tmpl && !doesSppdRecordBelongToUser(tmpl, actor)) {
+        if (typeof showToast === 'function') {
+          showToast('Akses Ditolak: Selain Admin tidak dapat menghapus template petugas lain!', 'error');
+        }
+        return;
+      }
 
       let confirmed = true;
       if (typeof Swal !== 'undefined') {
@@ -10446,10 +10883,19 @@ document.addEventListener('DOMContentLoaded', () => {
       if (!confirmed) return;
 
       // Optimistic delete
+      const prevTemplates = [...this.templates];
       this.templates = this.templates.filter(t => t.id !== templateId);
       this.render();
 
-      await CloudflareDB.deleteSppdTemplate(templateId);
+      const delRes = await CloudflareDB.deleteSppdTemplate(templateId);
+      if (delRes && delRes.success === false) {
+        this.templates = prevTemplates;
+        this.render();
+        if (typeof showToast === 'function') {
+          showToast(delRes.error || 'Gagal menghapus template dari Cloud D1.', 'error');
+        }
+        return;
+      }
 
       if (typeof showToast === 'function') {
         showToast(`✓ Template "${name}" berhasil dihapus dari Cloud D1.`, 'info');
@@ -13686,22 +14132,27 @@ document.addEventListener('DOMContentLoaded', () => {
         if (tglKembaliEl) tglKembaliEl.value = item.tanggal;
       }
 
-      // 5. Isi Pegawai Utama (Pelaksana Utama SPPD)
+      // 5. Isi Pegawai Utama (Pelaksana Utama SPPD - Non-Admin dikunci ke akun login sendiri)
       const pegawaiEl = document.getElementById('sppdInputPegawai');
-      const targetStaff = item.namaUser || item.petugas_nama || (typeof CURRENT_USER !== 'undefined' ? CURRENT_USER.nama : '');
-      if (pegawaiEl && targetStaff) {
-        let matched = false;
-        for (let i = 0; i < pegawaiEl.options.length; i++) {
-          const opt = pegawaiEl.options[i];
-          if (opt.value && (opt.value.toLowerCase().includes(targetStaff.toLowerCase()) || targetStaff.toLowerCase().includes(opt.value.toLowerCase()))) {
-            pegawaiEl.selectedIndex = i;
-            matched = true;
-            break;
+      if (isSppdAdminUser()) {
+        const targetStaff = item.namaUser || item.petugas_nama || (typeof CURRENT_USER !== 'undefined' ? CURRENT_USER.nama : '');
+        if (pegawaiEl && targetStaff) {
+          let matched = false;
+          for (let i = 0; i < pegawaiEl.options.length; i++) {
+            const opt = pegawaiEl.options[i];
+            if (opt.value && (opt.value.toLowerCase().includes(targetStaff.toLowerCase()) || targetStaff.toLowerCase().includes(opt.value.toLowerCase()))) {
+              pegawaiEl.selectedIndex = i;
+              matched = true;
+              break;
+            }
+          }
+          if (!matched) {
+            pegawaiEl.value = targetStaff;
           }
         }
-        if (!matched) {
-          pegawaiEl.value = targetStaff;
-        }
+      }
+      if (typeof applySppdPegawaiAccessLock === 'function') {
+        applySppdPegawaiAccessLock();
       }
 
       // 6. Reset & Isi Petugas Pengikut jika Kegiatan Kolaborasi (1 - 4)
