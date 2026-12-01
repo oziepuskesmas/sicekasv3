@@ -14167,6 +14167,7 @@ body.theme-light .swal2-toast {
   text-overflow: ellipsis;
   color: #f8fafc;
   line-height: 1.4;
+  pointer-events: none;
 }
 
 .searchable-select-label.is-placeholder {
@@ -14182,6 +14183,7 @@ body.theme-light .swal2-toast {
   color: var(--accent-gold, #ffd166);
   transition: transform 0.25s cubic-bezier(0.4, 0, 0.2, 1);
   flex-shrink: 0;
+  pointer-events: none;
 }
 
 .searchable-select-wrap.is-open .searchable-select-arrow {
@@ -14220,11 +14222,9 @@ body.theme-light .swal2-toast {
 @keyframes ssDropdownFadeIn {
   from {
     opacity: 0;
-    transform: translateY(-6px) scale(0.99);
   }
   to {
     opacity: 1;
-    transform: translateY(0) scale(1);
   }
 }
 
@@ -14296,11 +14296,10 @@ body.theme-light .swal2-toast {
 .searchable-select-options {
   max-height: 250px;
   overflow-y: auto;
-  padding: 6px;
+  padding: 4px 6px;
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  scroll-behavior: smooth;
+  gap: 0;
 }
 
 /* Sleek Gold Scrollbar */
@@ -14329,8 +14328,9 @@ body.theme-light .swal2-toast {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  transition: all 0.12s ease;
+  transition: background-color 0.1s ease, color 0.1s ease;
   user-select: none;
+  flex-shrink: 0;
 }
 
 .searchable-select-option:hover,
@@ -14372,6 +14372,7 @@ body.theme-light .swal2-toast {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  pointer-events: none;
 }
 
 /* Highlighted match */

@@ -395,9 +395,65 @@ window.SearchableSelect = {
       updateActiveOption();
     };
 
+    let lastOptionsSignature = '';
+    let pendingMouseIdx = null;
+    let mouseDownX = 0;
+    let mouseDownY = 0;
+    let skipNextClick = false;
+    let touchTargetIdx = null;
+    let touchStartX = 0;
+    let touchStartY = 0;
+
+    const focusSafe = (el) => {
+      if (!el || typeof el.focus !== 'function') return;
+      try {
+        el.focus({ preventScroll: true });
+      } catch (e) {
+        el.focus();
+      }
+    };
+
+    const scrollOptionIntoContainer = (item) => {
+      if (!item || !optionsContainer) return;
+      const itemTop = item.offsetTop;
+      const itemBottom = itemTop + item.offsetHeight;
+      const viewTop = optionsContainer.scrollTop;
+      const viewBottom = viewTop + optionsContainer.clientHeight;
+      if (itemTop < viewTop) {
+        optionsContainer.scrollTop = itemTop;
+      } else if (itemBottom > viewBottom) {
+        optionsContainer.scrollTop = itemBottom - optionsContainer.clientHeight;
+      }
+    };
+
+    const commitOptionSelection = (idx) => {
+      const targetOpt = selectEl.options[idx];
+      if (!targetOpt || targetOpt.disabled) return;
+      selectOption(idx);
+      closeDropdown();
+      focusSafe(trigger);
+    };
+
     const rebuildOptions = () => {
-      optionsContainer.innerHTML = '';
       const opts = Array.from(selectEl.options);
+      const signature = opts.map(o => `${o.value}\x1f${o.textContent.trim()}\x1f${o.disabled ? 1 : 0}\x1f${o.getAttribute('data-nip') || ''}`).join('\x1e');
+
+      if (signature === lastOptionsSignature && optionsContainer.children.length === opts.length) {
+        // Options structure is unchanged; just sync selected state without destroying DOM nodes
+        const curItems = optionsContainer.querySelectorAll('.searchable-select-option');
+        curItems.forEach((it, idx) => {
+          const opt = opts[idx];
+          if (opt) {
+            it.classList.toggle('is-selected', !!opt.selected);
+            it.classList.toggle('is-disabled', !!opt.disabled);
+          }
+        });
+        syncLabel();
+        return;
+      }
+
+      lastOptionsSignature = signature;
+      optionsContainer.innerHTML = '';
 
       opts.forEach((opt, idx) => {
         const item = document.createElement('div');
@@ -418,12 +474,44 @@ window.SearchableSelect = {
         spanText.textContent = optText;
         item.appendChild(spanText);
 
+        item.addEventListener('mousedown', (e) => {
+          if (e.button !== 0 || opt.disabled) return;
+          e.preventDefault(); // Prevent searchInput blur / scroll jump before release
+          e.stopPropagation();
+          pendingMouseIdx = idx;
+          mouseDownX = e.clientX;
+          mouseDownY = e.clientY;
+        });
+
+        item.addEventListener('touchstart', (e) => {
+          if (opt.disabled || !e.touches || !e.touches[0]) return;
+          touchTargetIdx = idx;
+          touchStartX = e.touches[0].clientX;
+          touchStartY = e.touches[0].clientY;
+        }, { passive: true });
+
+        item.addEventListener('touchend', (e) => {
+          if (touchTargetIdx !== idx || opt.disabled) return;
+          const t = e.changedTouches && e.changedTouches[0];
+          touchTargetIdx = null;
+          if (!t) return;
+          if (Math.abs(t.clientX - touchStartX) < 12 && Math.abs(t.clientY - touchStartY) < 12) {
+            e.preventDefault();
+            e.stopPropagation();
+            skipNextClick = true;
+            setTimeout(() => { skipNextClick = false; }, 120);
+            commitOptionSelection(idx);
+          }
+        });
+
         item.addEventListener('click', (e) => {
           e.stopPropagation();
+          if (skipNextClick) {
+            skipNextClick = false;
+            return;
+          }
           if (opt.disabled) return;
-          selectOption(idx);
-          closeDropdown();
-          trigger.focus();
+          commitOptionSelection(idx);
         });
 
         optionsContainer.appendChild(item);
@@ -436,6 +524,25 @@ window.SearchableSelect = {
         filterOptions();
       }
     };
+
+    dropdown.addEventListener('mouseleave', () => {
+      pendingMouseIdx = null;
+    });
+
+    optionsContainer.addEventListener('mouseup', (e) => {
+      if (e.button !== 0 || pendingMouseIdx === null) return;
+      const targetIdx = pendingMouseIdx;
+      pendingMouseIdx = null;
+      const dx = Math.abs(e.clientX - mouseDownX);
+      const dy = Math.abs(e.clientY - mouseDownY);
+      if (dx < 20 && dy < 20) {
+        e.preventDefault();
+        e.stopPropagation();
+        skipNextClick = true;
+        setTimeout(() => { skipNextClick = false; }, 120);
+        commitOptionSelection(targetIdx);
+      }
+    });
 
     const selectOption = (idx) => {
       if (idx >= 0 && idx < selectEl.options.length) {
@@ -458,6 +565,7 @@ window.SearchableSelect = {
       window.SearchableSelect.closeAll();
 
       isOpen = true;
+      pendingMouseIdx = null;
       wrap.classList.add('is-open');
       dropdown.style.display = 'flex';
       trigger.setAttribute('aria-expanded', 'true');
@@ -479,17 +587,18 @@ window.SearchableSelect = {
 
       const selectedItem = optionsContainer.querySelector('.searchable-select-option.is-selected');
       if (selectedItem) {
-        selectedItem.scrollIntoView({ block: 'nearest' });
+        scrollOptionIntoContainer(selectedItem);
       }
 
       setTimeout(() => {
-        searchInput.focus();
-      }, 30);
+        if (isOpen) focusSafe(searchInput);
+      }, 10);
     };
 
     const closeDropdown = () => {
       if (!isOpen) return;
       isOpen = false;
+      pendingMouseIdx = null;
       wrap.classList.remove('is-open');
       dropdown.style.display = 'none';
       trigger.setAttribute('aria-expanded', 'false');
@@ -506,11 +615,12 @@ window.SearchableSelect = {
       });
 
       if (activeIndex >= 0 && visibleItems[activeIndex]) {
-        visibleItems[activeIndex].scrollIntoView({ block: 'nearest' });
+        scrollOptionIntoContainer(visibleItems[activeIndex]);
       }
     };
 
     trigger.addEventListener('click', (e) => {
+      e.preventDefault();
       e.stopPropagation();
       if (isOpen) {
         closeDropdown();
@@ -541,7 +651,7 @@ window.SearchableSelect = {
       searchInput.value = '';
       clearBtn.style.display = 'none';
       filterOptions();
-      searchInput.focus();
+      focusSafe(searchInput);
     });
 
     wrap.addEventListener('keydown', (e) => {
@@ -559,7 +669,7 @@ window.SearchableSelect = {
       if (e.key === 'Escape') {
         e.preventDefault();
         closeDropdown();
-        trigger.focus();
+        focusSafe(trigger);
       } else if (e.key === 'ArrowDown') {
         e.preventDefault();
         if (visibleItems.length > 0) {
@@ -576,14 +686,10 @@ window.SearchableSelect = {
         e.preventDefault();
         if (activeIndex >= 0 && visibleItems[activeIndex]) {
           const idx = parseInt(visibleItems[activeIndex].getAttribute('data-index'), 10);
-          selectOption(idx);
-          closeDropdown();
-          trigger.focus();
+          commitOptionSelection(idx);
         } else if (visibleItems.length > 0) {
           const idx = parseInt(visibleItems[0].getAttribute('data-index'), 10);
-          selectOption(idx);
-          closeDropdown();
-          trigger.focus();
+          commitOptionSelection(idx);
         }
       } else if (e.key === 'Tab') {
         closeDropdown();
