@@ -2549,12 +2549,35 @@ document.addEventListener('DOMContentLoaded', () => {
     return isSameOfficerAsCurrentUser(officerName);
   };
 
+  const formatPoaOfficerNipLabel = (officerObj) => {
+    if (!officerObj) return '';
+    const rawFull = String(officerObj.nip_full || officerObj.nipFull || '').trim();
+    const rawNip = String(officerObj.nip || '').trim();
+
+    if (rawFull && rawFull !== '-') {
+      if (/^NIP\b/i.test(rawFull)) return `NIP. ${rawFull.replace(/^NIP\.?\s*/i, '')}`;
+      if (/^NRP\b/i.test(rawFull)) return `NRP. ${rawFull.replace(/^NRP\.?\s*/i, '')}`;
+      return rawFull;
+    }
+    if (!rawNip || rawNip === '-') return '';
+    if (/^NIP\b/i.test(rawNip)) return `NIP. ${rawNip.replace(/^NIP\.?\s*/i, '')}`;
+    if (/^NRP\b/i.test(rawNip)) return `NRP. ${rawNip.replace(/^NRP\.?\s*/i, '')}`;
+    if (rawNip.startsWith('873') || /^BLUD-/i.test(rawNip) || /NRP/i.test(rawNip)) {
+      return `NRP. ${rawNip}`;
+    }
+    if (/^(19|20)\d{2}/.test(rawNip)) {
+      return `NIP. ${rawNip}`;
+    }
+    return `NIP/NRP. ${rawNip}`;
+  };
+
   const applyPoaReadOnlyUi = (officerName) => {
     const editable = canEditPoaOfficer(officerName);
     const officerObj = findPoaOfficer(officerName);
     const displayNama = officerObj?.nama || officerName || (CURRENT_USER?.nama || '-');
-    const displayJab = officerObj?.jabatan || (isSameOfficerAsCurrentUser(displayNama) ? CURRENT_USER?.jabatan : '') || '-';
-    const displayRole = officerObj?.role || (isSameOfficerAsCurrentUser(displayNama) ? CURRENT_USER?.role : '') || '';
+    const nipLabel = formatPoaOfficerNipLabel(
+      (officerObj && officerObj.nip) ? officerObj : (isSameOfficerAsCurrentUser(displayNama) ? CURRENT_USER : null)
+    );
 
     if (btnIsiSekaligus) {
       btnIsiSekaligus.style.display = editable ? 'inline-flex' : 'none';
@@ -2569,9 +2592,11 @@ document.addEventListener('DOMContentLoaded', () => {
       poaCalendarWrapper.classList.toggle('is-readonly', !editable);
     }
     if (poaLegendOfficerInfo) {
-      const roleSuffix = displayRole ? ` / ${displayRole}` : '';
-      const modeBadge = editable ? '' : ' <span style="color:#d97706;font-weight:700;">(Read-Only)</span>';
-      poaLegendOfficerInfo.innerHTML = `<span>Petugas: <strong>${displayNama}</strong> (${displayJab}${roleSuffix})${modeBadge}</span>`;
+      const modeBadge = editable ? '' : ' <span style="color:#d97706;font-weight:700;">• Read-Only</span>';
+      poaLegendOfficerInfo.innerHTML = `
+        <div>Petugas: <strong>${displayNama}</strong>${modeBadge}</div>
+        ${nipLabel ? `<div style="font-size: 11px; color: #64748b; font-weight: 600; margin-top: 2px;">${nipLabel}</div>` : ''}
+      `;
     }
     return editable;
   };
@@ -3153,8 +3178,10 @@ document.addEventListener('DOMContentLoaded', () => {
     const startOffset = (firstDayOfWeek === 0 ? 6 : firstDayOfWeek - 1);
 
     const foundOfficer = findPoaOfficer(officerName);
-    let officerJabatan = (foundOfficer && foundOfficer.jabatan) || (isSameOfficerAsCurrentUser(officerName) ? CURRENT_USER.jabatan : '') || 'Petugas Puskesmas';
-    let officerRole = (foundOfficer && foundOfficer.role) || (isSameOfficerAsCurrentUser(officerName) ? CURRENT_USER.role : '') || 'Petugas Puskesmas';
+    const displayOfficerName = (foundOfficer && foundOfficer.nama) || officerName;
+    const officerNipLabel = formatPoaOfficerNipLabel(
+      (foundOfficer && foundOfficer.nip) ? foundOfficer : (isSameOfficerAsCurrentUser(officerName) ? CURRENT_USER : null)
+    );
 
     const now = new Date();
     const currentRealYear = now.getFullYear();
@@ -3407,6 +3434,8 @@ document.addEventListener('DOMContentLoaded', () => {
           .legend-right {
             color: #334155;
             font-size: 10px;
+            text-align: right;
+            line-height: 1.35;
           }
           .officer-highlight {
             color: #059669;
@@ -3493,7 +3522,8 @@ document.addEventListener('DOMContentLoaded', () => {
               </div>
             </div>
             <div class="legend-right">
-              <span>Petugas: <span class="officer-highlight">${officerName}</span> (${officerJabatan})</span>
+              <div>Petugas: <span class="officer-highlight">${displayOfficerName}</span></div>
+              ${officerNipLabel ? `<div style="font-size: 9.5px; color: #475569; font-weight: 600; margin-top: 2px;">${officerNipLabel}</div>` : ''}
             </div>
           </div>
 

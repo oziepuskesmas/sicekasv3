@@ -3521,6 +3521,8 @@ body.theme-light .btn-poa-back-mine:hover {
 .legend-right {
   font-size: 12px;
   color: #64748b;
+  text-align: right;
+  line-height: 1.4;
 }
 
 .legend-right strong {
