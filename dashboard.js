@@ -1055,6 +1055,14 @@ document.addEventListener('DOMContentLoaded', () => {
     return `SICEKAS_SPPD_CUSTOM_PRESETS_${s}`;
   };
 
+  const SPPD_SHARED_CUSTOM_PRESETS_KEY = 'SICEKAS_SPPD_SHARED_CUSTOM_PRESETS';
+  const isLockedSharedCustomPreset = (p) => Boolean(p && (p.is_locked || String(p.nama_preset || '').trim().toLowerCase() === 'tanggal aja'));
+  const isAccessibleCustomPreset = (p, actor) => {
+    if (!p) return false;
+    if (isLockedSharedCustomPreset(p) || p.is_shared || String(p.username || '').trim().toLowerCase() === 'all') return true;
+    return doesSppdRecordBelongToUser(p, actor);
+  };
+
   // Clear legacy un-scoped local caches so templates/drafts never bleed across accounts
   try {
     localStorage.removeItem('SICEKAS_SPPD_TEMPLATES_CACHE');
@@ -1837,7 +1845,7 @@ document.addEventListener('DOMContentLoaded', () => {
       } catch (e) {}
     },
 
-    // 5d. SPPD Print Customizer Presets (Per-Akun + Cloud D1 + Local Storage)
+    // 5d. SPPD Print Customizer Presets (Per-Akun + Shared Locked Preset "Tanggal Aja")
     async fetchSppdCustomPresets(username) {
       const actor = getSppdActorContext();
       const isAdmin = isSppdAdminUser(actor);
@@ -1849,9 +1857,20 @@ document.addEventListener('DOMContentLoaded', () => {
         localBackup = JSON.parse(localStorage.getItem(cacheKey)) || [];
         if (!Array.isArray(localBackup)) localBackup = [];
       } catch (e) { localBackup = []; }
+      let sharedBackup = [];
+      try {
+        sharedBackup = JSON.parse(localStorage.getItem(SPPD_SHARED_CUSTOM_PRESETS_KEY)) || [];
+        if (!Array.isArray(sharedBackup)) sharedBackup = [];
+      } catch (e) { sharedBackup = []; }
+
       if (!isAdmin) {
-        localBackup = localBackup.filter(p => doesSppdRecordBelongToUser(p, actor));
+        localBackup = localBackup.filter(p => isAccessibleCustomPreset(p, actor));
       }
+      const localMap = new Map();
+      [...sharedBackup, ...localBackup].forEach(p => {
+        if (p && p.id && (isAdmin || isAccessibleCustomPreset(p, actor))) localMap.set(p.id, p);
+      });
+      localBackup = Array.from(localMap.values());
 
       try {
         const params = new URLSearchParams({
@@ -1862,20 +1881,26 @@ document.addEventListener('DOMContentLoaded', () => {
           _t: String(Date.now())
         });
         const res = await fetch(`/api/sppd/customizer-presets?${params.toString()}`, { cache: 'no-store' });
-        if (res.status === 403) return [];
+        if (res.status === 403) return sharedBackup;
         if (res.ok) {
           const json = await res.json();
           if (json.success && Array.isArray(json.data)) {
-            const d1Items = isAdmin ? json.data : json.data.filter(p => doesSppdRecordBelongToUser(p, actor));
+            const d1Items = isAdmin ? json.data : json.data.filter(p => isAccessibleCustomPreset(p, actor));
             const map = new Map();
             d1Items.forEach(p => { if (p && p.id) map.set(p.id, p); });
             localBackup.forEach(p => {
               if (p && p.id && p._pendingSync && !map.has(p.id)) {
-                if (isAdmin || doesSppdRecordBelongToUser(p, actor)) map.set(p.id, p);
+                if (isAdmin || isAccessibleCustomPreset(p, actor)) map.set(p.id, p);
               }
             });
             const merged = Array.from(map.values());
             try { localStorage.setItem(cacheKey, JSON.stringify(merged)); } catch (e) {}
+            try {
+              const sharedItems = merged.filter(p => isLockedSharedCustomPreset(p) || p.is_shared || String(p.username || '').trim().toLowerCase() === 'all');
+              if (sharedItems.length > 0) {
+                localStorage.setItem(SPPD_SHARED_CUSTOM_PRESETS_KEY, JSON.stringify(sharedItems));
+              }
+            } catch (e) {}
             return merged;
           }
         }
@@ -1886,6 +1911,12 @@ document.addEventListener('DOMContentLoaded', () => {
     },
 
     async saveSppdCustomPreset(preset) {
+      if (isLockedSharedCustomPreset(preset)) {
+        return {
+          success: false,
+          error: 'Preset "Tanggal Aja" bersifat permanen untuk semua akun (hanya bisa di-Load, tidak bisa di-save ulang).'
+        };
+      }
       const actor = getSppdActorContext();
       const isAdmin = isSppdAdminUser(actor);
       const ownerUsername = isAdmin ? (preset.username || actor.username) : actor.username;
@@ -8647,16 +8678,46 @@ document.addEventListener('DOMContentLoaded', () => {
 
       try {
         const cached = JSON.parse(localStorage.getItem(cacheKey)) || [];
-        if (Array.isArray(cached)) {
-          this.presets = isAdmin ? cached : cached.filter(p => doesSppdRecordBelongToUser(p, actor));
-          this.renderDropdown();
-        }
+        const shared = JSON.parse(localStorage.getItem(SPPD_SHARED_CUSTOM_PRESETS_KEY)) || [];
+        const map = new Map();
+        [...(Array.isArray(shared) ? shared : []), ...(Array.isArray(cached) ? cached : [])].forEach(p => {
+          if (p && p.id && (isAdmin || isAccessibleCustomPreset(p, actor))) map.set(p.id, p);
+        });
+        this.presets = Array.from(map.values());
+        this.renderDropdown();
       } catch (e) {}
 
       const list = await CloudflareDB.fetchSppdCustomPresets(scope);
       if (Array.isArray(list)) {
-        this.presets = isAdmin ? list : list.filter(p => doesSppdRecordBelongToUser(p, actor));
+        this.presets = isAdmin ? list : list.filter(p => isAccessibleCustomPreset(p, actor));
         this.renderDropdown();
+      }
+    },
+
+    updatePresetActionLockState() {
+      const sel = this.selectEl;
+      const targetId = this.selectedId || (sel ? sel.value : '');
+      const preset = this.presets.find(p => p.id === targetId);
+      const isLocked = isLockedSharedCustomPreset(preset);
+
+      const btnSave = document.getElementById('btnSaveSppdCustomPreset');
+      const btnDel = document.getElementById('btnDeleteSppdCustomPreset');
+
+      if (btnDel) {
+        btnDel.disabled = isLocked;
+        btnDel.style.opacity = isLocked ? '0.4' : '';
+        btnDel.style.cursor = isLocked ? 'not-allowed' : '';
+        btnDel.title = isLocked
+          ? 'Preset "Tanggal Aja" bersifat permanen untuk semua akun dan tidak bisa dihapus'
+          : 'Hapus save-an kustomisasi yang dipilih';
+      }
+      if (btnSave) {
+        btnSave.disabled = isLocked;
+        btnSave.style.opacity = isLocked ? '0.55' : '';
+        btnSave.style.cursor = isLocked ? 'not-allowed' : '';
+        btnSave.title = isLocked
+          ? 'Preset "Tanggal Aja" hanya bisa di-Load — ubah tampilan bebas di layar, tetapi tidak bisa di-save ulang'
+          : 'Simpan pengaturan kustomisasi tampilan cetak (garis, barcode, kop, font, warna & editan teks) saat ini';
       }
     },
 
@@ -8669,9 +8730,10 @@ document.addEventListener('DOMContentLoaded', () => {
 
       let html = `<option value="">-- Pilih Save-an Kustomisasi (${this.presets.length}) --</option>`;
       this.presets.forEach((p) => {
-        const ownerHint = (isAdmin && p.username && p.username.toLowerCase() !== actor.username.toLowerCase())
-          ? ` (@${p.username})`
-          : '';
+        const isLocked = isLockedSharedCustomPreset(p);
+        const ownerHint = isLocked
+          ? ' 🔒 (Semua Akun • Hanya Load)'
+          : ((isAdmin && p.username && p.username.toLowerCase() !== actor.username.toLowerCase()) ? ` (@${p.username})` : '');
         const selectedAttr = (p.id === prevVal) ? 'selected' : '';
         html += `<option value="${escapeHtmlHelper(p.id)}" ${selectedAttr}>${escapeHtmlHelper((p.nama_preset || 'Preset') + ownerHint)}</option>`;
       });
@@ -8686,6 +8748,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const inst = window.SearchableSelect.instances.get(sel);
         if (inst && typeof inst.rebuild === 'function') inst.rebuild();
       }
+      this.updatePresetActionLockState();
     },
 
     applyPresetById(id) {
@@ -8699,7 +8762,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const preset = this.presets.find(p => p.id === targetId);
       if (!preset) return false;
       const actor = getSppdActorContext();
-      if (!isSppdAdminUser(actor) && !doesSppdRecordBelongToUser(preset, actor)) {
+      if (!isSppdAdminUser(actor) && !isAccessibleCustomPreset(preset, actor)) {
         if (typeof showToast === 'function') {
           showToast('Akses Ditolak: Selain Admin tidak dapat memakai save-an kustomisasi petugas lain!', 'error');
         }
@@ -8726,14 +8789,26 @@ document.addEventListener('DOMContentLoaded', () => {
           if (inst && typeof inst.rebuild === 'function') inst.rebuild();
         }
       }
+      this.updatePresetActionLockState();
 
       if (typeof showToast === 'function') {
-        showToast(`✓ Kustomisasi tampilan cetak "${preset.nama_preset}" berhasil dimuat!`, 'success');
+        const msg = isLockedSharedCustomPreset(preset)
+          ? `✓ Save-an bersama "${preset.nama_preset}" berhasil dimuat! (Mode Hanya Load — perubahan di layar berlaku sementara dan tidak dapat di-save)`
+          : `✓ Kustomisasi tampilan cetak "${preset.nama_preset}" berhasil dimuat!`;
+        showToast(msg, 'success');
       }
       return true;
     },
 
     async saveCurrentPreset() {
+      const currentActive = this.presets.find(p => p.id === (this.selectedId || (this.selectEl ? this.selectEl.value : '')));
+      if (isLockedSharedCustomPreset(currentActive)) {
+        if (typeof showToast === 'function') {
+          showToast('Save-an "Tanggal Aja" bersifat permanen (Hanya Load) dan tidak dapat di-save ulang.', 'warn');
+        }
+        return;
+      }
+
       const actor = getSppdActorContext();
       const summaryParts = [];
       if (sppdCustomSettings.hideBarcode) summaryParts.push('TTD Basah');
@@ -8759,13 +8834,22 @@ document.addEventListener('DOMContentLoaded', () => {
           background: '#0f172a',
           color: '#ffffff',
           customClass: { popup: 'sicekas-swal-modal', confirmButton: 'btn-swal-teal', cancelButton: 'btn-swal-cancel' },
-          inputValidator: (v) => { if (!v || !v.trim()) return 'Nama save-an kustomisasi wajib diisi!'; }
+          inputValidator: (v) => {
+            if (!v || !v.trim()) return 'Nama save-an kustomisasi wajib diisi!';
+            if (v.trim().toLowerCase() === 'tanggal aja') {
+              return 'Nama "Tanggal Aja" dikunci permanen untuk semua akun dan tidak bisa di-save ulang!';
+            }
+          }
         });
         if (!isConfirmed || !value) return;
         presetName = value.trim();
       } else {
         presetName = (prompt('Nama Save-an Kustomisasi Tampilan Cetak:', defaultName) || '').trim();
         if (!presetName) return;
+        if (presetName.toLowerCase() === 'tanggal aja') {
+          alert('Nama "Tanggal Aja" dikunci permanen untuk semua akun dan tidak bisa di-save ulang!');
+          return;
+        }
       }
 
       const payload = {
@@ -8802,6 +8886,12 @@ document.addEventListener('DOMContentLoaded', () => {
         return;
       }
       const preset = this.presets.find(p => p.id === targetId);
+      if (isLockedSharedCustomPreset(preset)) {
+        if (typeof showToast === 'function') {
+          showToast('Save-an "Tanggal Aja" bersifat permanen untuk semua akun dan tidak dapat dihapus.', 'warn');
+        }
+        return;
+      }
       const name = preset ? preset.nama_preset : 'Save-an';
 
       let ok = true;
@@ -9261,6 +9351,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if (inst && typeof inst.rebuild === 'function') inst.rebuild();
           }
         }
+        SppdCustomPresetController.updatePresetActionLockState();
         if (typeof showToast === 'function') {
           showToast('Format & warna teks dokumen dikembalikan ke pengaturan standar resmi', 'info');
         }
@@ -9287,6 +9378,9 @@ document.addEventListener('DOMContentLoaded', () => {
       selPreset.addEventListener('change', (e) => {
         if (e.target.value) {
           SppdCustomPresetController.applyPresetById(e.target.value);
+        } else {
+          SppdCustomPresetController.selectedId = '';
+          SppdCustomPresetController.updatePresetActionLockState();
         }
       });
     }

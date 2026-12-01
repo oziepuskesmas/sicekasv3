@@ -2304,6 +2304,8 @@ async function handleApiRequest(request, env, ctx) {
     // ------------------------------------------------------------------------
     // 7b-2. SPPD PRINT CUSTOMIZER PRESETS (/api/sppd/customizer-presets*)
     // ------------------------------------------------------------------------
+    const isLockedSharedCustomPresetName = (name) => String(name || '').trim().toLowerCase() === 'tanggal aja';
+
     const ensureCustomizerPresetsTable = async () => {
       await db.prepare(`
         CREATE TABLE IF NOT EXISTS sppd_customizer_presets (
@@ -2340,13 +2342,14 @@ async function handleApiRequest(request, env, ctx) {
         let query = 'SELECT * FROM sppd_customizer_presets WHERE 1=1';
         const params = [];
         if (actorUser && !actorIsAdmin) {
-          query += ' AND LOWER(TRIM(username)) = LOWER(?)';
+          // Every account sees their own presets PLUS shared permanent preset(s) like "Tanggal Aja"
+          query += " AND (LOWER(TRIM(username)) = LOWER(?) OR LOWER(TRIM(nama_preset)) = 'tanggal aja' OR LOWER(TRIM(username)) = 'all')";
           params.push(String(actorUser.username || '').trim());
         } else if (username.trim() && username.trim().toLowerCase() !== 'all') {
-          query += ' AND LOWER(TRIM(username)) = LOWER(?)';
+          query += " AND (LOWER(TRIM(username)) = LOWER(?) OR LOWER(TRIM(nama_preset)) = 'tanggal aja' OR LOWER(TRIM(username)) = 'all')";
           params.push(username.trim());
         }
-        query += ' ORDER BY updated_at DESC, created_at DESC';
+        query += " ORDER BY CASE WHEN LOWER(TRIM(nama_preset)) = 'tanggal aja' THEN 0 ELSE 1 END, updated_at DESC, created_at DESC";
         const stmt = params.length > 0 ? db.prepare(query).bind(...params) : db.prepare(query);
         const { results } = await stmt.all();
 
@@ -2355,15 +2358,20 @@ async function handleApiRequest(request, env, ctx) {
           if (typeof v !== 'string') return v;
           try { return JSON.parse(v); } catch (e) { return fb; }
         };
-        const data = (results || []).map(r => ({
-          id: r.id,
-          username: r.username,
-          nama_preset: r.nama_preset,
-          settings: safeParse(r.settings_json, {}),
-          leaf_patches: safeParse(r.leaf_patches_json, []),
-          created_at: r.created_at,
-          updated_at: r.updated_at
-        }));
+        const data = (results || []).map(r => {
+          const isLocked = isLockedSharedCustomPresetName(r.nama_preset);
+          return {
+            id: r.id,
+            username: r.username,
+            nama_preset: r.nama_preset,
+            is_locked: isLocked,
+            is_shared: isLocked || String(r.username || '').trim().toLowerCase() === 'all',
+            settings: safeParse(r.settings_json, {}),
+            leaf_patches: safeParse(r.leaf_patches_json, []),
+            created_at: r.created_at,
+            updated_at: r.updated_at
+          };
+        });
         return jsonResponse({ success: true, total: data.length, data });
       } catch (err) {
         return jsonResponse({ success: false, error: err.message }, 500);
@@ -2375,7 +2383,14 @@ async function handleApiRequest(request, env, ctx) {
       const id = item.id || `cpreset-${Date.now()}-${Math.random().toString(36).substr(2, 6)}`;
       try {
         await ensureCustomizerPresetsTable();
-        const existing = await db.prepare('SELECT id, username FROM sppd_customizer_presets WHERE id = ?').bind(id).first();
+        const existing = await db.prepare('SELECT id, username, nama_preset FROM sppd_customizer_presets WHERE id = ?').bind(id).first();
+        if ((existing && isLockedSharedCustomPresetName(existing.nama_preset)) || isLockedSharedCustomPresetName(item.nama_preset)) {
+          return jsonResponse({
+            success: false,
+            error: 'Preset "Tanggal Aja" bersifat permanen untuk semua akun (hanya bisa di-Load, tidak bisa di-save ulang).'
+          }, 403);
+        }
+
         const targets = [{ username: item.username || '' }];
         if (existing) targets.push({ username: existing.username || '' });
         const authRes = await authorizeSppdActor(item.actor, targets);
@@ -2407,6 +2422,8 @@ async function handleApiRequest(request, env, ctx) {
             id,
             username: ownerUser,
             nama_preset: item.nama_preset || 'Preset Kustomisasi',
+            is_locked: false,
+            is_shared: false,
             settings: typeof item.settings === 'string' ? JSON.parse(item.settings) : (item.settings || {}),
             leaf_patches: typeof item.leaf_patches === 'string' ? JSON.parse(item.leaf_patches) : (item.leaf_patches || [])
           }
@@ -2424,8 +2441,14 @@ async function handleApiRequest(request, env, ctx) {
       }
       try {
         await ensureCustomizerPresetsTable();
-        const existing = await db.prepare('SELECT id, username FROM sppd_customizer_presets WHERE id = ?').bind(id).first();
+        const existing = await db.prepare('SELECT id, username, nama_preset FROM sppd_customizer_presets WHERE id = ?').bind(id).first();
         if (existing) {
+          if (isLockedSharedCustomPresetName(existing.nama_preset)) {
+            return jsonResponse({
+              success: false,
+              error: 'Preset "Tanggal Aja" bersifat permanen untuk semua akun dan tidak bisa dihapus.'
+            }, 403);
+          }
           const authRes = await authorizeSppdActor(actor, [{ username: existing.username || '' }]);
           if (!authRes.allowed) {
             return jsonResponse({ success: false, error: authRes.error }, 403);
