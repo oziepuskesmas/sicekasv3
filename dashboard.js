@@ -8842,6 +8842,9 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         showToast ? showToast('✓ SPPD berhasil disimpan & dicatat ke Cloud D1!', 'success') : alert('✓ SPPD berhasil disimpan!');
+        if (typeof window.getCurrentSppdPrintSignature === 'function') {
+          window.__SICEKAS_LAST_SAVED_SPPD_SIG = window.getCurrentSppdPrintSignature();
+        }
         await window.checkSppdDateAndPeopleUsage(true);
         if (window.JadwalBOKController && typeof window.JadwalBOKController.renderBerandaSppdWidget === 'function') {
           window.JadwalBOKController.renderBerandaSppdWidget();
@@ -10841,19 +10844,68 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   };
 
+  // Guard: SPPD must be saved to Template / Database before printing or exporting PDF
+  window.getCurrentSppdPrintSignature = () => {
+    const pengikut = collectSppdPengikutPayload();
+    return JSON.stringify({
+      no_surat: document.getElementById('sppdInputNoSurat')?.value?.trim() || '',
+      tgl_berangkat: document.getElementById('sppdInputTglBerangkat')?.value?.trim() || '',
+      tgl_kembali: document.getElementById('sppdInputTglKembali')?.value?.trim() || '',
+      pegawai: document.getElementById('sppdInputPegawai')?.value?.trim() || '',
+      maksud: document.getElementById('sppdInputMaksud')?.value?.trim() || '',
+      tujuan: document.getElementById('sppdInputTujuan')?.value?.trim() || '',
+      pengikut
+    });
+  };
+
+  const ensureSppdSavedBeforePrint = async (formType) => {
+    if (formType !== 'sppd') return true;
+    const currentSig = window.getCurrentSppdPrintSignature();
+    if (window.__SICEKAS_LAST_SAVED_SPPD_SIG && window.__SICEKAS_LAST_SAVED_SPPD_SIG === currentSig) {
+      return true;
+    }
+
+    if (typeof Swal !== 'undefined') {
+      const result = await Swal.fire({
+        icon: 'warning',
+        title: 'Simpan SPPD ke Template Dulu',
+        text: 'Sebelum mencetak SPPD, data SPPD saat ini harus disimpan terlebih dahulu di Template SPPD agar tanggal dan daftar petugas tercatat.',
+        showCancelButton: true,
+        confirmButtonText: '💾 Simpan ke Template Sekarang',
+        cancelButtonText: 'Batal',
+        background: '#0f172a',
+        color: '#ffffff'
+      });
+      if (result.isConfirmed && typeof SppdTemplateController !== 'undefined' && typeof SppdTemplateController.saveCurrentAsTemplate === 'function') {
+        await SppdTemplateController.saveCurrentAsTemplate('sppd');
+        return window.__SICEKAS_LAST_SAVED_SPPD_SIG === window.getCurrentSppdPrintSignature();
+      }
+      return false;
+    }
+
+    alert('Simpan SPPD ke Template terlebih dahulu sebelum mencetak.');
+    return false;
+  };
+
   // Print & Download PDF Buttons (SPPD)
   if (btnPrintSppdLpt) {
-    btnPrintSppdLpt.addEventListener('click', () => {
+    btnPrintSppdLpt.addEventListener('click', async () => {
+      const formType = sppdLptSelectForm ? sppdLptSelectForm.value : 'sppd';
+      const canPrint = await ensureSppdSavedBeforePrint(formType);
+      if (!canPrint) return;
       printIsolatedDocument(
-        sppdLptSelectForm ? sppdLptSelectForm.value : 'sppd',
+        formType,
         sppdDisplayPart ? sppdDisplayPart.value : 'front'
       );
     });
   }
   if (btnDownloadPdfSppdLpt) {
-    btnDownloadPdfSppdLpt.addEventListener('click', () => {
+    btnDownloadPdfSppdLpt.addEventListener('click', async () => {
+      const formType = sppdLptSelectForm ? sppdLptSelectForm.value : 'sppd';
+      const canPrint = await ensureSppdSavedBeforePrint(formType);
+      if (!canPrint) return;
       exportDirectA4Pdf(
-        sppdLptSelectForm ? sppdLptSelectForm.value : 'sppd',
+        formType,
         sppdDisplayPart ? sppdDisplayPart.value : 'front'
       );
     });
@@ -11892,6 +11944,9 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         if (targetType === 'sppd') {
+          if (typeof window.getCurrentSppdPrintSignature === 'function') {
+            window.__SICEKAS_LAST_SAVED_SPPD_SIG = window.getCurrentSppdPrintSignature();
+          }
           window.__SICEKAS_SPPD_USAGE_CACHE = null;
           if (typeof window.checkSppdDateAndPeopleUsage === 'function') {
             window.checkSppdDateAndPeopleUsage(true);
@@ -12015,6 +12070,9 @@ document.addEventListener('DOMContentLoaded', () => {
 
         // Realtime sync document preview & LPT
         syncSppdLptData();
+        if (!String(tmpl.id || '').startsWith('tmpl-default-') && typeof window.getCurrentSppdPrintSignature === 'function') {
+          window.__SICEKAS_LAST_SAVED_SPPD_SIG = window.getCurrentSppdPrintSignature();
+        }
 
       } else if (type === 'lpt') {
         // Auto-switch to LPT form
