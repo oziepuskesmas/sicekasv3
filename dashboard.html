@@ -74,7 +74,7 @@
       }
     })();
   </script>
-  <link rel="stylesheet" href="dashboard.css?v=124">
+  <link rel="stylesheet" href="dashboard.css?v=126">
 </head>
 <body>
   <!-- Ambient Atmospheric Light Glows -->
@@ -2324,14 +2324,68 @@
                     </div>
                   </div>
 
-                  <div style="display: flex; justify-content: flex-end; margin-top: 6px;">
-                    <button type="button" class="sppd-btn-reset-dates" id="btnResetSppdDates" title="Reset &amp; Kosongkan Kedua Tanggal">
-                      <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2">
-                        <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/>
-                        <path d="M3 3v5h5"/>
-                      </svg>
-                      <span>Reset Tanggal (Kosongkan)</span>
-                    </button>
+                  <div class="sppd-date-tools-bar">
+                    <label class="sppd-one-day-toggle" title="Jika aktif, Tanggal Kembali otomatis mengikuti Tanggal Berangkat">
+                      <input type="checkbox" id="sppdChkOneDay" checked>
+                      <span>1 Hari (PP)</span>
+                    </label>
+                    <span id="sppdDateDurationBadge" class="sppd-duration-badge" style="display: none;">⏱️ 1 Hari</span>
+                    <div class="sppd-date-action-btns">
+                      <button type="button" class="sppd-btn-quick-date" id="btnSppdToday" title="Isi Tanggal Berangkat &amp; Kembali Hari Ini">📌 Hari Ini</button>
+                      <button type="button" class="sppd-btn-quick-date cal" id="btnOpenSppdMiniCal" title="Buka Kalender Mini SPPD (Libur Nasional, Cuti Pegawai &amp; SPPD Terdaftar)">📅 Kalender Tanggal</button>
+                      <button type="button" class="sppd-btn-reset-dates" id="btnResetSppdDates" title="Reset &amp; Kosongkan Kedua Tanggal">
+                        <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2">
+                          <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/>
+                          <path d="M3 3v5h5"/>
+                        </svg>
+                        <span>Reset</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  <!-- Kalender Mini Pemilih Tanggal SPPD -->
+                  <div id="sppdMiniCalContainer" class="sppd-minical-card" style="display: none;">
+                    <div class="sppd-minical-header">
+                      <div class="sppd-minical-nav">
+                        <button type="button" id="btnSppdMiniCalPrev" class="sppd-minical-nav-btn" title="Bulan Sebelumnya">◀</button>
+                        <select id="sppdMiniCalMonth" class="sppd-minical-select" aria-label="Bulan Kalender SPPD">
+                          <option value="1">Januari</option>
+                          <option value="2">Februari</option>
+                          <option value="3">Maret</option>
+                          <option value="4">April</option>
+                          <option value="5">Mei</option>
+                          <option value="6">Juni</option>
+                          <option value="7">Juli</option>
+                          <option value="8">Agustus</option>
+                          <option value="9">September</option>
+                          <option value="10">Oktober</option>
+                          <option value="11">November</option>
+                          <option value="12">Desember</option>
+                        </select>
+                        <select id="sppdMiniCalYear" class="sppd-minical-select" aria-label="Tahun Kalender SPPD">
+                          <option value="2025">2025</option>
+                          <option value="2026" selected>2026</option>
+                          <option value="2027">2027</option>
+                          <option value="2028">2028</option>
+                        </select>
+                        <button type="button" id="btnSppdMiniCalNext" class="sppd-minical-nav-btn" title="Bulan Berikutnya">▶</button>
+                      </div>
+                      <button type="button" id="btnCloseSppdMiniCal" class="sppd-minical-close-btn" title="Tutup Kalender Mini">✕</button>
+                    </div>
+                    <div class="sppd-minical-mode-row">
+                      <span id="sppdMiniCalPickHint" class="sppd-minical-hint">Klik tanggal untuk mengisi Berangkat &amp; Kembali (1 Hari PP)</span>
+                    </div>
+                    <div class="sppd-minical-legend">
+                      <span class="mc-leg national">🔴 Libur Nas</span>
+                      <span class="mc-leg cuti-gov">🟠 Cuti Bersama</span>
+                      <span class="mc-leg cuti-staff">🏖️ Pegawai Cuti</span>
+                      <span class="mc-leg sppd-used">💼 Ada SPPD</span>
+                    </div>
+                    <div class="sppd-minical-weekdays">
+                      <div>Sen</div><div>Sel</div><div>Rab</div><div>Kam</div><div>Jum</div><div>Sab</div><div class="sun">Min</div>
+                    </div>
+                    <div id="sppdMiniCalGrid" class="sppd-minical-grid"></div>
+                    <div id="sppdMiniCalDayInfo" class="sppd-minical-dayinfo" style="display: none;"></div>
                   </div>
 
                   <!-- Live Info & Validasi Tanggal SPPD Terpakai -->
@@ -5461,6 +5515,6 @@
   </div>
 
   <script src="sppd_assets.js"></script>
-  <script src="dashboard.js?v=134"></script>
+  <script src="dashboard.js?v=136"></script>
 </body>
 </html>

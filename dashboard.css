@@ -19258,3 +19258,407 @@ html.theme-light .sidebar-profile .profile-chevron,
 body.theme-light .sidebar-profile .profile-chevron {
   color: #a7f3d0 !important;
 }
+
+/* ============================================================================
+   SPPD DATE TOOLS (1 HARI PP, HARI INI, DURASI) & KALENDER MINI PEMILIH TANGGAL
+   ============================================================================ */
+.sppd-date-tools-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 8px;
+}
+.sppd-one-day-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #cbd5e1;
+  cursor: pointer;
+  padding: 4px 8px;
+  border-radius: 7px;
+  background: rgba(15, 23, 42, 0.55);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  user-select: none;
+}
+.sppd-one-day-toggle input[type="checkbox"] {
+  accent-color: #10b981;
+  width: 13px;
+  height: 13px;
+  cursor: pointer;
+}
+.sppd-duration-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+  background: rgba(16, 185, 129, 0.16);
+  color: #34d399;
+  border: 1px solid rgba(16, 185, 129, 0.35);
+}
+.sppd-date-action-btns {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+.sppd-btn-quick-date {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: rgba(56, 189, 248, 0.14);
+  color: #7dd3fc;
+  border: 1px solid rgba(56, 189, 248, 0.32);
+  padding: 4px 9px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+.sppd-btn-quick-date:hover {
+  background: rgba(56, 189, 248, 0.24);
+  border-color: rgba(56, 189, 248, 0.55);
+  color: #e0f2fe;
+}
+.sppd-btn-quick-date.cal.is-active {
+  background: rgba(16, 185, 129, 0.22);
+  border-color: rgba(16, 185, 129, 0.5);
+  color: #6ee7b7;
+}
+.sppd-minical-card {
+  margin-top: 10px;
+  padding: 11px;
+  border-radius: 12px;
+  background: rgba(10, 15, 28, 0.9);
+  border: 1px solid rgba(56, 189, 248, 0.32);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.35);
+}
+.sppd-minical-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.sppd-minical-nav {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+.sppd-minical-nav-btn,
+.sppd-minical-close-btn {
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  background: rgba(15, 23, 42, 0.85);
+  color: #cbd5e1;
+  font-size: 11px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.sppd-minical-nav-btn:hover,
+.sppd-minical-close-btn:hover {
+  border-color: #38bdf8;
+  color: #38bdf8;
+}
+.sppd-minical-select {
+  background: rgba(15, 23, 42, 0.9);
+  color: #f8fafc;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  border-radius: 7px;
+  padding: 4px 7px;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+.sppd-minical-mode-row {
+  margin-bottom: 7px;
+}
+.sppd-minical-hint {
+  display: block;
+  font-size: 10.5px;
+  color: #93c5fd;
+  background: rgba(59, 130, 246, 0.12);
+  border: 1px solid rgba(59, 130, 246, 0.28);
+  padding: 4px 8px;
+  border-radius: 6px;
+}
+.sppd-minical-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-bottom: 8px;
+}
+.sppd-minical-legend .mc-leg {
+  font-size: 9.5px;
+  font-weight: 600;
+  padding: 2px 6px;
+  border-radius: 999px;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+}
+.sppd-minical-legend .mc-leg.national { background: rgba(239, 68, 68, 0.16); color: #fca5a5; border-color: rgba(239, 68, 68, 0.4); }
+.sppd-minical-legend .mc-leg.cuti-gov { background: rgba(249, 115, 22, 0.16); color: #fdba74; border-color: rgba(249, 115, 22, 0.45); border-style: dashed; }
+.sppd-minical-legend .mc-leg.cuti-staff { background: rgba(245, 158, 11, 0.16); color: #fcd34d; border-color: rgba(245, 158, 11, 0.4); }
+.sppd-minical-legend .mc-leg.sppd-used { background: rgba(56, 189, 248, 0.16); color: #7dd3fc; border-color: rgba(56, 189, 248, 0.4); }
+.sppd-minical-weekdays {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+  margin-bottom: 4px;
+}
+.sppd-minical-weekdays > div {
+  text-align: center;
+  font-size: 10px;
+  font-weight: 700;
+  color: #94a3b8;
+  padding: 3px 0;
+}
+.sppd-minical-weekdays > div.sun {
+  color: #fca5a5;
+}
+.sppd-minical-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+}
+.sppd-minical-cell {
+  min-height: 44px;
+  border-radius: 8px;
+  padding: 4px 3px;
+  background: rgba(15, 23, 42, 0.78);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: center;
+  cursor: pointer;
+  transition: border-color 0.12s, background 0.12s;
+}
+.sppd-minical-cell:hover:not(.empty) {
+  border-color: #38bdf8;
+  background: rgba(30, 41, 59, 0.95);
+}
+.sppd-minical-cell.empty {
+  background: transparent;
+  border-color: transparent;
+  cursor: default;
+}
+.sppd-minical-cell.is-sunday {
+  background: rgba(30, 27, 46, 0.55);
+  border-color: rgba(248, 113, 113, 0.22);
+}
+.sppd-minical-cell.is-holiday-national {
+  background: rgba(127, 29, 29, 0.34);
+  border-color: rgba(239, 68, 68, 0.55);
+}
+.sppd-minical-cell.is-cuti-bersama {
+  background: rgba(154, 52, 18, 0.28);
+  border: 1px dashed rgba(249, 115, 22, 0.65);
+}
+.sppd-minical-cell.is-today {
+  box-shadow: inset 0 0 0 1.5px rgba(16, 185, 129, 0.8);
+}
+.sppd-minical-cell.in-range {
+  background: rgba(16, 185, 129, 0.2);
+  border-color: rgba(16, 185, 129, 0.75);
+}
+.sppd-minical-cell.is-range-end {
+  box-shadow: 0 0 0 2px #10b981;
+}
+.sppd-minical-day {
+  font-size: 11px;
+  font-weight: 700;
+  color: #f1f5f9;
+  line-height: 1.1;
+}
+.sppd-minical-cell.is-sunday .sppd-minical-day,
+.sppd-minical-cell.is-holiday-national .sppd-minical-day { color: #fca5a5; }
+.sppd-minical-cell.is-cuti-bersama .sppd-minical-day { color: #fdba74; }
+.sppd-minical-badges {
+  display: flex;
+  gap: 2px;
+  flex-wrap: wrap;
+  justify-content: center;
+  font-size: 8.5px;
+  line-height: 1;
+}
+.sppd-mc-dot {
+  padding: 1px 3px;
+  border-radius: 4px;
+  font-weight: 700;
+}
+.sppd-mc-dot.sppd { background: rgba(56, 189, 248, 0.22); color: #7dd3fc; }
+.sppd-mc-dot.cuti { background: rgba(245, 158, 11, 0.24); color: #fcd34d; }
+.sppd-mc-dot.conflict { background: rgba(239, 68, 68, 0.3); color: #fecaca; }
+.sppd-minical-dayinfo {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.9);
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  font-size: 11px;
+  line-height: 1.45;
+  color: #e2e8f0;
+}
+
+/* Light theme overrides */
+body.theme-light .sppd-one-day-toggle {
+  background: #f8fafc;
+  border-color: #cbd5e1;
+  color: #334155;
+}
+body.theme-light .sppd-duration-badge {
+  background: #ecfdf5;
+  border-color: #6ee7b7;
+  color: #047857;
+}
+body.theme-light .sppd-btn-quick-date {
+  background: #eff6ff;
+  border-color: #93c5fd;
+  color: #1d4ed8;
+}
+body.theme-light .sppd-btn-quick-date:hover {
+  background: #dbeafe;
+  color: #1e40af;
+}
+body.theme-light .sppd-btn-quick-date.cal.is-active {
+  background: #d1fae5;
+  border-color: #34d399;
+  color: #065f46;
+}
+body.theme-light .sppd-minical-card {
+  background: #ffffff;
+  border-color: #93c5fd;
+  box-shadow: 0 10px 24px rgba(15, 23, 42, 0.12);
+}
+body.theme-light .sppd-minical-nav-btn,
+body.theme-light .sppd-minical-close-btn,
+body.theme-light .sppd-minical-select {
+  background: #f8fafc;
+  color: #1e293b;
+  border-color: #cbd5e1;
+}
+body.theme-light .sppd-minical-hint {
+  background: #eff6ff;
+  border-color: #bfdbfe;
+  color: #1d4ed8;
+}
+body.theme-light .sppd-minical-legend .mc-leg.national { background: #fee2e2; color: #b91c1c; border-color: #fca5a5; }
+body.theme-light .sppd-minical-legend .mc-leg.cuti-gov { background: #ffedd5; color: #c2410c; border-color: #fdba74; }
+body.theme-light .sppd-minical-legend .mc-leg.cuti-staff { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+body.theme-light .sppd-minical-legend .mc-leg.sppd-used { background: #e0f2fe; color: #0369a1; border-color: #7dd3fc; }
+body.theme-light .sppd-minical-weekdays > div { color: #475569; }
+body.theme-light .sppd-minical-weekdays > div.sun { color: #dc2626; }
+body.theme-light .sppd-minical-cell {
+  background: #f8fafc;
+  border-color: #e2e8f0;
+}
+body.theme-light .sppd-minical-cell:hover:not(.empty) {
+  background: #eff6ff;
+  border-color: #3b82f6;
+}
+body.theme-light .sppd-minical-cell.is-sunday { background: #fff1f2; border-color: #fecdd3; }
+body.theme-light .sppd-minical-cell.is-holiday-national { background: #fee2e2; border-color: #f87171; }
+body.theme-light .sppd-minical-cell.is-cuti-bersama { background: #ffedd5; border-color: #fb923c; }
+body.theme-light .sppd-minical-cell.in-range { background: #d1fae5; border-color: #10b981; }
+body.theme-light .sppd-minical-day { color: #0f172a; }
+body.theme-light .sppd-minical-cell.is-sunday .sppd-minical-day,
+body.theme-light .sppd-minical-cell.is-holiday-national .sppd-minical-day { color: #b91c1c; }
+body.theme-light .sppd-minical-cell.is-cuti-bersama .sppd-minical-day { color: #c2410c; }
+body.theme-light .sppd-mc-dot.sppd { background: #e0f2fe; color: #0369a1; }
+body.theme-light .sppd-mc-dot.cuti { background: #fef3c7; color: #92400e; }
+body.theme-light .sppd-mc-dot.conflict { background: #fee2e2; color: #b91c1c; }
+body.theme-light .sppd-minical-dayinfo {
+  background: #f8fafc;
+  border-color: #cbd5e1;
+  color: #1e293b;
+}
+
+/* Live SPPD Conflict / Cuti / Holiday Banners (Dark + Light Theme Contrast) */
+.sppd-banner-box {
+  padding: 10px 12px;
+  border-radius: 10px;
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+.sppd-banner-title {
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.sppd-banner-box ul {
+  margin: 4px 0 0 18px;
+  padding: 0;
+}
+.sppd-banner-box.sppd-conflict {
+  background: rgba(239, 68, 68, 0.14);
+  border: 1px solid rgba(239, 68, 68, 0.45);
+  color: #fecaca;
+}
+.sppd-banner-box.sppd-conflict .sppd-banner-title { color: #fca5a5; }
+.sppd-banner-box.leave-conflict {
+  background: rgba(239, 68, 68, 0.16);
+  border: 1.5px solid rgba(244, 63, 94, 0.55);
+  color: #ffe4e6;
+}
+.sppd-banner-box.leave-conflict .sppd-banner-title { color: #fda4af; }
+.sppd-banner-box.holiday-warn {
+  background: rgba(249, 115, 22, 0.13);
+  border: 1px dashed rgba(249, 115, 22, 0.48);
+  color: #fed7aa;
+}
+.sppd-banner-box.holiday-warn .sppd-banner-title { color: #fdba74; }
+.sppd-banner-box.sppd-used {
+  background: rgba(245, 158, 11, 0.12);
+  border: 1px solid rgba(245, 158, 11, 0.35);
+  color: #fde68a;
+}
+.sppd-banner-box.sppd-used .sppd-banner-title { color: #fcd34d; }
+.sppd-banner-box.ok {
+  background: rgba(16, 185, 129, 0.10);
+  border: 1px solid rgba(16, 185, 129, 0.30);
+  color: #a7f3d0;
+}
+.sppd-banner-box.ok .sppd-banner-title { color: #6ee7b7; }
+
+body.theme-light .sppd-banner-box.sppd-conflict {
+  background: #fef2f2;
+  border-color: #ef4444;
+  color: #7f1d1d;
+}
+body.theme-light .sppd-banner-box.sppd-conflict .sppd-banner-title { color: #b91c1c; }
+body.theme-light .sppd-banner-box.leave-conflict {
+  background: #fff1f2;
+  border-color: #f43f5e;
+  color: #881337;
+}
+body.theme-light .sppd-banner-box.leave-conflict .sppd-banner-title { color: #be123c; }
+body.theme-light .sppd-banner-box.holiday-warn {
+  background: #fff7ed;
+  border-color: #f97316;
+  color: #7c2d12;
+}
+body.theme-light .sppd-banner-box.holiday-warn .sppd-banner-title { color: #c2410c; }
+body.theme-light .sppd-banner-box.sppd-used {
+  background: #fffbeb;
+  border-color: #f59e0b;
+  color: #78350f;
+}
+body.theme-light .sppd-banner-box.sppd-used .sppd-banner-title { color: #b45309; }
+body.theme-light .sppd-banner-box.ok {
+  background: #ecfdf5;
+  border-color: #10b981;
+  color: #064e3b;
+}
+body.theme-light .sppd-banner-box.ok .sppd-banner-title { color: #047857; }

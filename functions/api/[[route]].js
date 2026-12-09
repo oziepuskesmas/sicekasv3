@@ -3581,12 +3581,16 @@ async function handleApiRequest(request, env, ctx) {
       return dates;
     };
 
-    const buildCutiDailySlots = (cutiRows, excludeId = '') => {
+    const buildCutiDailySlots = (cutiRows, excludeId = '', targetJenis = 'Cuti Tahunan') => {
       const slotMap = {};
       (cutiRows || []).forEach((row) => {
         if (!row || (excludeId && row.id === excludeId)) return;
-        if (row.jenis_cuti !== 'Cuti Tahunan') return;
-        if (row.status_acc !== 'Belum ACC Kepala Puskesmas' && row.status_acc !== 'Disetujui Kepala Puskesmas') return;
+        if (row.jenis_cuti !== targetJenis) return;
+        if (targetJenis === 'Cuti Tahunan') {
+          if (row.status_acc !== 'Belum ACC Kepala Puskesmas' && row.status_acc !== 'Disetujui Kepala Puskesmas') return;
+        } else {
+          if (row.status_acc === 'Ditolak' || row.status_acc === 'Dibatalkan') return;
+        }
         const dates = expandWorkingCutiDates(row.tanggal_mulai, row.tanggal_selesai);
         dates.forEach((d) => {
           if (!slotMap[d]) slotMap[d] = [];
@@ -3596,6 +3600,7 @@ async function handleApiRequest(request, env, ctx) {
               id: row.id,
               username: row.username,
               nama: row.petugas_nama,
+              jenis_cuti: row.jenis_cuti,
               status_acc: row.status_acc
             });
           }
@@ -3742,8 +3747,9 @@ async function handleApiRequest(request, env, ctx) {
         const allAdj = adjRes.results || [];
         const yearCuti = allCuti.filter(r => Number(r.tahun) === tahun);
 
-        // Daily slot availability for Cuti Tahunan (max 2 pegawai/hari) is visible to all users
-        const dailySlots = buildCutiDailySlots(yearCuti);
+        // Daily slot availability for Cuti Tahunan & non-sensitive Cuti Sakit presence is visible to all users
+        const dailySlots = buildCutiDailySlots(yearCuti, '', 'Cuti Tahunan');
+        const sickSlots = buildCutiDailySlots(yearCuti, '', 'Cuti Sakit');
         const balances = staffList.map(s => computeCutiBalanceForStaff(s, tahun, allCuti, allAdj));
 
         const visibleRequests = (actorUser && !isPrivileged)
@@ -3763,7 +3769,8 @@ async function handleApiRequest(request, env, ctx) {
           pending_acc_count: pendingCount,
           requests: visibleRequests,
           balances: visibleBalances,
-          daily_slots: dailySlots
+          daily_slots: dailySlots,
+          sick_slots: sickSlots
         });
       } catch (err) {
         return jsonResponse({ success: false, error: err.message }, 500);

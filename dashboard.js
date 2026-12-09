@@ -7177,19 +7177,119 @@ document.addEventListener('DOMContentLoaded', () => {
   if (sppdInputNoSurat) sppdInputNoSurat.addEventListener('input', syncSppdLptData);
   if (sppdInputPegawai) sppdInputPegawai.addEventListener('change', syncSppdLptData);
   
+  // Unified SPPD Date Range Rules (1 Hari PP, Min Kembali >= Berangkat, Duration Badge)
+  window.syncSppdDateRangeRules = (sourceField = 'auto') => {
+    const bEl = document.getElementById('sppdInputTglBerangkat');
+    const kEl = document.getElementById('sppdInputTglKembali');
+    const oneDayChk = document.getElementById('sppdChkOneDay');
+    const durBadge = document.getElementById('sppdDateDurationBadge');
+    if (!bEl || !kEl) return;
+
+    if (bEl.value) {
+      kEl.min = bEl.value;
+    } else {
+      kEl.removeAttribute('min');
+    }
+
+    if (sourceField === 'berangkat' || sourceField === 'oneday') {
+      if (bEl.value && ((oneDayChk && oneDayChk.checked) || !kEl.value || kEl.value < bEl.value)) {
+        kEl.value = bEl.value;
+      }
+    } else if (sourceField === 'kembali') {
+      if (bEl.value && kEl.value && kEl.value < bEl.value) {
+        kEl.value = bEl.value;
+        if (typeof showToast === 'function') {
+          showToast('Tanggal Kembali tidak boleh lebih awal dari Tanggal Berangkat (disamakan otomatis).', 'warning');
+        }
+      }
+      if (oneDayChk && bEl.value && kEl.value) {
+        oneDayChk.checked = (kEl.value === bEl.value);
+      }
+    } else {
+      if (bEl.value && kEl.value && kEl.value < bEl.value) {
+        kEl.value = bEl.value;
+      }
+      if (oneDayChk) {
+        oneDayChk.checked = (!bEl.value || !kEl.value || kEl.value === bEl.value);
+      }
+    }
+
+    if (durBadge) {
+      if (bEl.value) {
+        const startObj = new Date(`${bEl.value}T00:00:00Z`);
+        const endVal = (kEl.value && kEl.value >= bEl.value) ? kEl.value : bEl.value;
+        const endObj = new Date(`${endVal}T00:00:00Z`);
+        const days = (!isNaN(startObj.getTime()) && !isNaN(endObj.getTime()))
+          ? Math.max(1, Math.round((endObj.getTime() - startObj.getTime()) / (1000 * 3600 * 24)) + 1)
+          : 1;
+        durBadge.textContent = `⏱️ ${days} Hari`;
+        durBadge.style.display = 'inline-flex';
+      } else {
+        durBadge.style.display = 'none';
+      }
+    }
+
+    if (window.SppdMiniCalendar && typeof window.SppdMiniCalendar.updatePickHint === 'function') {
+      window.SppdMiniCalendar.updatePickHint();
+      if (window.SppdMiniCalendar.isOpen()) {
+        window.SppdMiniCalendar.render(false);
+      }
+    }
+  };
+
   if (sppdInputTglBerangkat) {
     sppdInputTglBerangkat.addEventListener('change', () => {
-      if (sppdInputTglBerangkat.value && sppdInputTglKembali && !sppdInputTglKembali.value) {
-        sppdInputTglKembali.value = sppdInputTglBerangkat.value;
-      }
+      window.syncSppdDateRangeRules('berangkat');
       syncSppdLptData();
     });
-    sppdInputTglBerangkat.addEventListener('input', syncSppdLptData);
+    sppdInputTglBerangkat.addEventListener('input', () => {
+      window.syncSppdDateRangeRules('berangkat');
+      syncSppdLptData();
+    });
   }
 
   if (sppdInputTglKembali) {
-    sppdInputTglKembali.addEventListener('change', syncSppdLptData);
-    sppdInputTglKembali.addEventListener('input', syncSppdLptData);
+    sppdInputTglKembali.addEventListener('change', () => {
+      window.syncSppdDateRangeRules('kembali');
+      syncSppdLptData();
+    });
+    sppdInputTglKembali.addEventListener('input', () => {
+      window.syncSppdDateRangeRules('kembali');
+      syncSppdLptData();
+    });
+  }
+
+  const sppdChkOneDayEl = document.getElementById('sppdChkOneDay');
+  if (sppdChkOneDayEl) {
+    sppdChkOneDayEl.addEventListener('change', () => {
+      window.syncSppdDateRangeRules('oneday');
+      syncSppdLptData();
+      if (typeof window.checkSppdDateAndPeopleUsage === 'function') {
+        window.checkSppdDateAndPeopleUsage(false);
+      }
+    });
+  }
+
+  const btnSppdToday = document.getElementById('btnSppdToday');
+  if (btnSppdToday) {
+    btnSppdToday.addEventListener('click', (e) => {
+      e.preventDefault();
+      const now = new Date();
+      const todayKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+      if (sppdInputTglBerangkat) sppdInputTglBerangkat.value = todayKey;
+      const isOneDay = sppdChkOneDayEl ? sppdChkOneDayEl.checked : true;
+      if (sppdInputTglKembali && (isOneDay || !sppdInputTglKembali.value || sppdInputTglKembali.value < todayKey)) {
+        sppdInputTglKembali.value = todayKey;
+      }
+      window.syncSppdDateRangeRules('auto');
+      syncSppdLptData();
+      if (typeof window.checkSppdDateAndPeopleUsage === 'function') {
+        window.checkSppdDateAndPeopleUsage(false);
+      }
+      if (typeof showToast === 'function') {
+        showToast(`Tanggal SPPD diisi hari ini (${todayKey})`, 'success');
+      }
+    });
   }
 
   // Reset & Clear Date Controls
@@ -7202,6 +7302,8 @@ document.addEventListener('DOMContentLoaded', () => {
       e.preventDefault();
       if (sppdInputTglBerangkat) sppdInputTglBerangkat.value = '';
       if (sppdInputTglKembali) sppdInputTglKembali.value = '';
+      if (sppdChkOneDayEl) sppdChkOneDayEl.checked = true;
+      window.syncSppdDateRangeRules('auto');
       syncSppdLptData();
       if (typeof showToast === 'function') {
         showToast('Tanggal SPPD telah di-reset (kosong)', 'info');
@@ -7213,6 +7315,7 @@ document.addEventListener('DOMContentLoaded', () => {
     btnClearTglBerangkat.addEventListener('click', (e) => {
       e.preventDefault();
       if (sppdInputTglBerangkat) sppdInputTglBerangkat.value = '';
+      window.syncSppdDateRangeRules('auto');
       syncSppdLptData();
     });
   }
@@ -7221,6 +7324,7 @@ document.addEventListener('DOMContentLoaded', () => {
     btnClearTglKembali.addEventListener('click', (e) => {
       e.preventDefault();
       if (sppdInputTglKembali) sppdInputTglKembali.value = '';
+      window.syncSppdDateRangeRules('auto');
       syncSppdLptData();
     });
   }
@@ -8696,16 +8800,137 @@ document.addEventListener('DOMContentLoaded', () => {
     return startA <= effEB && startB <= effEA;
   };
 
+  const _sppdCutiYearCache = {};
+
+  const expandSppdCalendarSpan = (startStr, endStr) => {
+    const s = String(startStr || '').trim().slice(0, 10);
+    const e = String(endStr || startStr || '').trim().slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return [];
+    const sObj = new Date(`${s}T00:00:00Z`);
+    const effE = (/^\d{4}-\d{2}-\d{2}$/.test(e) && e >= s) ? e : s;
+    const eObj = new Date(`${effE}T00:00:00Z`);
+    if (isNaN(sObj.getTime()) || isNaN(eObj.getTime())) return [];
+    const list = [];
+    const cur = new Date(sObj.getTime());
+    let guard = 0;
+    while (cur <= eObj && guard < 65) {
+      list.push(cur.toISOString().slice(0, 10));
+      cur.setUTCDate(cur.getUTCDate() + 1);
+      guard++;
+    }
+    return list;
+  };
+
+  const getSppdCutiByDateMap = async (year, forceRefresh = false) => {
+    const yr = parseInt(year, 10) || new Date().getFullYear();
+    const cached = _sppdCutiYearCache[yr];
+    if (!forceRefresh && cached && (Date.now() - cached.fetchedAt) < 25000) {
+      return cached.byDate;
+    }
+
+    const byDate = {};
+    const addEntry = (dateKey, entry) => {
+      if (!dateKey || !entry || !entry.nama) return;
+      if (!byDate[dateKey]) byDate[dateKey] = [];
+      const norm = cleanSppdNama(entry.nama);
+      const exists = byDate[dateKey].some(x =>
+        (entry.id && x.id && x.id === entry.id) ||
+        (cleanSppdNama(x.nama) === norm && x.jenis_cuti === entry.jenis_cuti)
+      );
+      if (!exists) byDate[dateKey].push(entry);
+    };
+
+    try {
+      const apiRes = (typeof CloudflareDB !== 'undefined' && typeof CloudflareDB.fetchCutiData === 'function')
+        ? await CloudflareDB.fetchCutiData(yr)
+        : null;
+      if (apiRes && apiRes.success) {
+        Object.entries(apiRes.daily_slots || {}).forEach(([dk, list]) => {
+          (Array.isArray(list) ? list : []).forEach((s) => {
+            addEntry(dk, {
+              id: s.id,
+              username: s.username || '',
+              nama: s.nama || '',
+              nip: '',
+              jenis_cuti: s.jenis_cuti || 'Cuti Tahunan',
+              status_acc: s.status_acc || 'Belum ACC Kepala Puskesmas'
+            });
+          });
+        });
+        Object.entries(apiRes.sick_slots || {}).forEach(([dk, list]) => {
+          (Array.isArray(list) ? list : []).forEach((s) => {
+            addEntry(dk, {
+              id: s.id,
+              username: s.username || '',
+              nama: s.nama || '',
+              nip: '',
+              jenis_cuti: s.jenis_cuti || 'Cuti Sakit',
+              status_acc: s.status_acc || 'Tercatat (Cuti Sakit)'
+            });
+          });
+        });
+        (Array.isArray(apiRes.requests) ? apiRes.requests : []).forEach((r) => {
+          if (!r || r.status_acc === 'Ditolak' || r.status_acc === 'Dibatalkan') return;
+          expandSppdCalendarSpan(r.tanggal_mulai, r.tanggal_selesai).forEach((dk) => {
+            const dObj = new Date(`${dk}T00:00:00Z`);
+            if (dObj.getUTCDay() === 0 && r.tanggal_mulai !== r.tanggal_selesai) return;
+            addEntry(dk, {
+              id: r.id,
+              username: r.username || '',
+              nama: r.petugas_nama || '',
+              nip: r.petugas_nip || '',
+              jenis_cuti: r.jenis_cuti || 'Cuti Tahunan',
+              status_acc: r.status_acc || ''
+            });
+          });
+        });
+      }
+    } catch (e) {}
+
+    // Always merge offline/local fallback requests if any exist in localStorage
+    try {
+      const localReqs = JSON.parse(localStorage.getItem('SICEKAS_CUTI_LOCAL_REQUESTS') || '[]');
+      if (Array.isArray(localReqs)) {
+        localReqs.forEach((r) => {
+          if (!r || Number(r.tahun) !== yr) return;
+          if (r.status_acc === 'Ditolak' || r.status_acc === 'Dibatalkan') return;
+          expandSppdCalendarSpan(r.tanggal_mulai, r.tanggal_selesai).forEach((dk) => {
+            const dObj = new Date(`${dk}T00:00:00Z`);
+            if (dObj.getUTCDay() === 0 && r.tanggal_mulai !== r.tanggal_selesai) return;
+            addEntry(dk, {
+              id: r.id,
+              username: r.username || '',
+              nama: r.petugas_nama || '',
+              nip: r.petugas_nip || '',
+              jenis_cuti: r.jenis_cuti || 'Cuti Tahunan',
+              status_acc: r.status_acc || ''
+            });
+          });
+        });
+      }
+    } catch (e) {}
+
+    _sppdCutiYearCache[yr] = { fetchedAt: Date.now(), byDate };
+    return byDate;
+  };
+
   window.checkSppdDateAndPeopleUsage = async (forceRefresh = false) => {
     const banner = document.getElementById('sppdDateConflictBanner');
     const tglBerangkat = document.getElementById('sppdInputTglBerangkat')?.value || '';
     const tglKembali = document.getElementById('sppdInputTglKembali')?.value || tglBerangkat;
     if (!tglBerangkat) {
       if (banner) { banner.style.display = 'none'; banner.innerHTML = ''; }
-      return { hasConflict: false, conflicts: [], dateRecords: [] };
+      return { hasConflict: false, hasLeaveConflict: false, conflicts: [], leaveConflicts: [], holidayNotices: [], dateRecords: [] };
     }
 
-    const usageList = await CloudflareDB.fetchSppdUsage(null, null, forceRefresh);
+    const spanDates = expandSppdCalendarSpan(tglBerangkat, tglKembali);
+    const yearsNeeded = Array.from(new Set(spanDates.map(d => parseInt(d.slice(0, 4), 10)).filter(Boolean)));
+    const [usageList, cutiMaps] = await Promise.all([
+      CloudflareDB.fetchSppdUsage(null, null, forceRefresh),
+      Promise.all(yearsNeeded.map(yr => getSppdCutiByDateMap(yr, forceRefresh)))
+    ]);
+
+    const mergedCutiByDate = Object.assign({}, ...cutiMaps);
     const dateRecords = (usageList || []).filter(rec => doSppdDatesOverlap(tglBerangkat, tglKembali, rec.tgl_berangkat, rec.tgl_kembali));
     const currentPeople = collectSppdCurrentFormPeople();
     const conflicts = [];
@@ -8726,50 +8951,389 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     });
 
+    // Check Cuti Pegawai conflicts for Pelaksana & Pengikut
+    const leaveConflictMap = new Map();
+    spanDates.forEach((dk) => {
+      const dayLeaves = mergedCutiByDate[dk] || [];
+      if (dayLeaves.length === 0) return;
+      dayLeaves.forEach((lv) => {
+        const lvNorm = cleanSppdNama(lv.nama);
+        const lvNip = normalizeSppdNip(lv.nip);
+        currentPeople.forEach((cp) => {
+          const sameByNip = lvNip && cp.normNip && lvNip === cp.normNip;
+          const sameByName = lvNorm && cp.normNama && (
+            lvNorm === cp.normNama ||
+            (lvNorm.length >= 6 && cp.normNama.length >= 6 && (lvNorm.includes(cp.normNama) || cp.normNama.includes(lvNorm)))
+          );
+          if (sameByNip || sameByName) {
+            const key = `${cp.normNama}|${lv.jenis_cuti}|${lv.status_acc}`;
+            if (!leaveConflictMap.has(key)) {
+              leaveConflictMap.set(key, {
+                nama: cp.nama,
+                role: cp.role,
+                jenis_cuti: lv.jenis_cuti,
+                status_acc: lv.status_acc,
+                dates: []
+              });
+            }
+            const item = leaveConflictMap.get(key);
+            if (!item.dates.includes(dk)) item.dates.push(dk);
+          }
+        });
+      });
+    });
+    const leaveConflicts = Array.from(leaveConflictMap.values());
+
+    // Check Indonesian holidays (SKB 3 Menteri) & Sundays
+    const holidayNotices = [];
+    spanDates.forEach((dk) => {
+      const hol = (typeof INDONESIAN_HOLIDAYS !== 'undefined') ? INDONESIAN_HOLIDAYS[dk] : null;
+      const dow = new Date(`${dk}T00:00:00Z`).getUTCDay();
+      if (hol) {
+        holidayNotices.push({
+          date: dk,
+          kind: hol.type === 'cuti' ? 'cuti_pemerintah' : 'libur_nasional',
+          label: hol.type === 'cuti' ? `🟠 ${hol.name} (Cuti Bersama Pemerintah)` : `🔴 ${hol.name} (Libur Nasional)`
+        });
+      } else if (dow === 0) {
+        holidayNotices.push({
+          date: dk,
+          kind: 'minggu',
+          label: '⚪ Hari Libur Mingguan (Minggu)'
+        });
+      }
+    });
+
     if (banner) {
+      const blocks = [];
+      banner.style.background = 'transparent';
+      banner.style.border = 'none';
+      banner.style.padding = '0';
+
       if (conflicts.length > 0) {
         const listHtml = conflicts.map(c => {
           const tglLabel = c.tgl_kembali && c.tgl_kembali !== c.tgl_berangkat ? `${c.tgl_berangkat} s/d ${c.tgl_kembali}` : c.tgl_berangkat;
-          return `<li style="margin-top: 4px;"><strong>${c.matched_names.join(', ')}</strong> — ${c.maksud_kegiatan || 'Kegiatan SPPD'} (${tglLabel}, dibuat oleh <em>${c.pembuat_nama || c.pembuat_username || 'Petugas'}</em>)</li>`;
+          return `<li style="margin-top: 4px;"><strong>${escapeHtmlHelper(c.matched_names.join(', '))}</strong> — ${escapeHtmlHelper(c.maksud_kegiatan || 'Kegiatan SPPD')} (${escapeHtmlHelper(tglLabel)}, dibuat oleh <em>${escapeHtmlHelper(c.pembuat_nama || c.pembuat_username || 'Petugas')}</em>)</li>`;
         }).join('');
-        banner.style.display = 'block';
-        banner.style.background = 'rgba(239, 68, 68, 0.14)';
-        banner.style.border = '1px solid rgba(239, 68, 68, 0.45)';
-        banner.style.color = '#fecaca';
-        banner.innerHTML = `
-          <div style="font-weight: 700; color: #fca5a5; display: flex; align-items: center; gap: 6px;">
-            <span>⛔</span>
-            <span>Bentrok Jadwal SPPD! Nama berikut sudah terpakai pada tanggal ini:</span>
+        blocks.push(`
+          <div class="sppd-banner-box sppd-conflict">
+            <div class="sppd-banner-title">
+              <span>⛔</span>
+              <span>Bentrok Jadwal SPPD! Nama berikut sudah terpakai pada tanggal ini:</span>
+            </div>
+            <ul>${listHtml}</ul>
           </div>
-          <ul style="margin: 4px 0 0 18px; padding: 0;">${listHtml}</ul>
-        `;
-      } else if (dateRecords.length > 0) {
+        `);
+      }
+
+      if (leaveConflicts.length > 0) {
+        const leaveHtml = leaveConflicts.map(lc => {
+          return `<li style="margin-top: 4px;"><strong>${escapeHtmlHelper(lc.nama)}</strong> (${escapeHtmlHelper(lc.role)}) — <strong>${escapeHtmlHelper(lc.jenis_cuti)}</strong> pada ${escapeHtmlHelper(lc.dates.join(', '))} <em>(${escapeHtmlHelper(lc.status_acc)})</em></li>`;
+        }).join('');
+        blocks.push(`
+          <div class="sppd-banner-box leave-conflict">
+            <div class="sppd-banner-title">
+              <span>🏖️</span>
+              <span>Bentrok Data Cuti! Pegawai berikut tercatat sedang cuti pada tanggal SPPD:</span>
+            </div>
+            <ul>${leaveHtml}</ul>
+          </div>
+        `);
+      }
+
+      if (holidayNotices.length > 0) {
+        const holHtml = holidayNotices.map(h => `<li style="margin-top: 3px;"><strong>${escapeHtmlHelper(h.date)}</strong>: ${escapeHtmlHelper(h.label)}</li>`).join('');
+        blocks.push(`
+          <div class="sppd-banner-box holiday-warn">
+            <div class="sppd-banner-title">
+              <span>📅</span>
+              <span>Perhatian Tanggal Merah / Libur SKB 3 Menteri:</span>
+            </div>
+            <ul>${holHtml}</ul>
+          </div>
+        `);
+      }
+
+      if (conflicts.length === 0 && dateRecords.length > 0) {
         const usedHtml = dateRecords.map(r => {
           const people = (Array.isArray(r.orang_list) ? r.orang_list : []).join(', ') || r.pegawai_nama;
-          return `<li style="margin-top: 3px;"><strong>${people}</strong> — ${r.maksud_kegiatan || 'SPPD'} <em>(Pembuat: ${r.pembuat_nama || r.pembuat_username || 'Petugas'})</em></li>`;
+          return `<li style="margin-top: 3px;"><strong>${escapeHtmlHelper(people)}</strong> — ${escapeHtmlHelper(r.maksud_kegiatan || 'SPPD')} <em>(Pembuat: ${escapeHtmlHelper(r.pembuat_nama || r.pembuat_username || 'Petugas')})</em></li>`;
         }).join('');
-        banner.style.display = 'block';
-        banner.style.background = 'rgba(245, 158, 11, 0.12)';
-        banner.style.border = '1px solid rgba(245, 158, 11, 0.35)';
-        banner.style.color = '#fde68a';
-        banner.innerHTML = `
-          <div style="font-weight: 700; color: #fcd34d; display: flex; align-items: center; gap: 6px;">
-            <span>⚠️</span>
-            <span>Tanggal ini sudah dipakai oleh pegawai berikut (tidak bisa dipilih lagi di tanggal ini):</span>
+        blocks.push(`
+          <div class="sppd-banner-box sppd-used">
+            <div class="sppd-banner-title">
+              <span>⚠️</span>
+              <span>Tanggal ini sudah dipakai oleh pegawai berikut (tidak bisa dipilih lagi di tanggal ini):</span>
+            </div>
+            <ul>${usedHtml}</ul>
           </div>
-          <ul style="margin: 4px 0 0 18px; padding: 0;">${usedHtml}</ul>
-        `;
-      } else {
-        banner.style.display = 'block';
-        banner.style.background = 'rgba(16, 185, 129, 0.10)';
-        banner.style.border = '1px solid rgba(16, 185, 129, 0.30)';
-        banner.style.color = '#a7f3d0';
-        banner.innerHTML = `<div style="display: flex; align-items: center; gap: 6px;"><span>✅</span><span>Tanggal tersedia — belum ada SPPD terdaftar pada tanggal ini.</span></div>`;
+        `);
       }
+
+      if (blocks.length === 0) {
+        blocks.push(`
+          <div class="sppd-banner-box ok">
+            <div class="sppd-banner-title"><span>✅</span><span>Tanggal tersedia — tidak ada bentrok SPPD maupun Cuti Pegawai pada tanggal ini.</span></div>
+          </div>
+        `);
+      }
+
+      banner.style.display = 'flex';
+      banner.style.flexDirection = 'column';
+      banner.style.gap = '6px';
+      banner.innerHTML = blocks.join('');
     }
 
-    return { hasConflict: conflicts.length > 0, conflicts, dateRecords };
+    return {
+      hasConflict: conflicts.length > 0,
+      hasLeaveConflict: leaveConflicts.length > 0,
+      conflicts,
+      leaveConflicts,
+      holidayNotices,
+      dateRecords
+    };
   };
+
+  // Interactive Mini Calendar Picker inside SPPD Form
+  window.SppdMiniCalendar = (() => {
+    const nowInit = new Date();
+    let curYear = nowInit.getFullYear();
+    let curMonth = nowInit.getMonth() + 1;
+    let pickStage = 'start'; // 'start' | 'end'
+    let cachedUsage = [];
+    let cachedCuti = {};
+
+    const isOpen = () => {
+      const card = document.getElementById('sppdMiniCalContainer');
+      return Boolean(card && card.style.display !== 'none');
+    };
+
+    const updatePickHint = () => {
+      const hint = document.getElementById('sppdMiniCalPickHint');
+      if (!hint) return;
+      const oneDay = document.getElementById('sppdChkOneDay')?.checked;
+      const bVal = document.getElementById('sppdInputTglBerangkat')?.value || '';
+      const kVal = document.getElementById('sppdInputTglKembali')?.value || '';
+      if (oneDay) {
+        hint.textContent = bVal
+          ? `Mode 1 Hari PP — Dipilih: ${bVal}. Klik tanggal lain untuk mengganti.`
+          : 'Mode 1 Hari PP — Klik tanggal untuk langsung mengisi Berangkat & Kembali.';
+      } else if (pickStage === 'end' && bVal) {
+        hint.textContent = `Langkah 2: Klik Tanggal Kembali (>= ${bVal}).`;
+      } else if (bVal && kVal) {
+        hint.textContent = `Mode Rentang — Dipilih: ${bVal} s/d ${kVal}. Klik tanggal baru untuk mulai ulang.`;
+      } else {
+        hint.textContent = 'Mode Rentang — Langkah 1: Klik Tanggal Berangkat.';
+      }
+    };
+
+    const loadMonthData = async (forceRefresh = false) => {
+      const [uList, cutiMap] = await Promise.all([
+        (typeof CloudflareDB !== 'undefined' && typeof CloudflareDB.fetchSppdUsage === 'function')
+          ? CloudflareDB.fetchSppdUsage(null, null, forceRefresh)
+          : Promise.resolve([]),
+        getSppdCutiByDateMap(curYear, forceRefresh)
+      ]);
+      cachedUsage = Array.isArray(uList) ? uList : [];
+      cachedCuti = cutiMap || {};
+    };
+
+    const showDayDetail = (dateKey, sppdList, cutiList, holInfo, isSunday) => {
+      const infoEl = document.getElementById('sppdMiniCalDayInfo');
+      if (!infoEl) return;
+      const lines = [];
+      if (holInfo) {
+        lines.push(`<div style="color:${holInfo.type === 'cuti' ? '#fdba74' : '#fca5a5'};font-weight:700;">${holInfo.type === 'cuti' ? '🟠 Cuti Bersama (Pemerintah)' : '🔴 Libur Nasional'}: ${escapeHtmlHelper(holInfo.name)}</div>`);
+      } else if (isSunday) {
+        lines.push(`<div style="color:#94a3b8;font-weight:600;">⚪ Hari Minggu (Libur Mingguan)</div>`);
+      }
+      if (cutiList.length > 0) {
+        lines.push(`<div><strong>🏖️ Cuti Pegawai (${cutiList.length}):</strong> ${cutiList.map(c => `${escapeHtmlHelper(c.nama)} (${escapeHtmlHelper(c.jenis_cuti)})`).join(', ')}</div>`);
+      }
+      if (sppdList.length > 0) {
+        const sppdStr = sppdList.map(r => {
+          const names = (Array.isArray(r.orang_list) && r.orang_list.length > 0) ? r.orang_list.join(', ') : (r.pegawai_nama || '-');
+          return `${escapeHtmlHelper(names)} (${escapeHtmlHelper(r.maksud_kegiatan || 'SPPD')})`;
+        }).join(' • ');
+        lines.push(`<div><strong>💼 Terpakai SPPD (${sppdList.length}):</strong> ${sppdStr}</div>`);
+      }
+      if (lines.length === 0) {
+        lines.push(`<div style="color:#34d399;">✅ Tanggal ${escapeHtmlHelper(dateKey)} kosong (belum ada SPPD maupun Cuti).</div>`);
+      }
+      infoEl.style.display = 'block';
+      infoEl.innerHTML = `<div style="font-weight:700;margin-bottom:3px;">Detail ${escapeHtmlHelper(dateKey)}</div>${lines.join('')}`;
+    };
+
+    const render = async (fetchData = true) => {
+      const grid = document.getElementById('sppdMiniCalGrid');
+      const mSel = document.getElementById('sppdMiniCalMonth');
+      const ySel = document.getElementById('sppdMiniCalYear');
+      if (!grid) return;
+      if (fetchData) await loadMonthData(false);
+
+      if (mSel) mSel.value = String(curMonth);
+      if (ySel && Array.from(ySel.options).some(o => Number(o.value) === curYear)) {
+        ySel.value = String(curYear);
+      }
+
+      const monthIdx = curMonth - 1;
+      const totalDays = new Date(curYear, curMonth, 0).getDate();
+      const firstDow = new Date(curYear, monthIdx, 1).getDay();
+      const startOffset = (firstDow === 0 ? 6 : firstDow - 1);
+
+      const now = new Date();
+      const todayKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+      const selStart = document.getElementById('sppdInputTglBerangkat')?.value || '';
+      const selEnd = document.getElementById('sppdInputTglKembali')?.value || selStart;
+      const formPeople = collectSppdCurrentFormPeople();
+
+      let html = '';
+      for (let i = 0; i < startOffset; i++) {
+        html += `<div class="sppd-minical-cell empty"></div>`;
+      }
+
+      const cellLookup = {};
+      for (let day = 1; day <= totalDays; day++) {
+        const dk = `${curYear}-${String(curMonth).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+        const dow = new Date(curYear, monthIdx, day).getDay();
+        const isSunday = (dow === 0);
+        const hol = (typeof INDONESIAN_HOLIDAYS !== 'undefined') ? INDONESIAN_HOLIDAYS[dk] : null;
+        const isNat = Boolean(hol && hol.type === 'national');
+        const isGovCuti = Boolean(hol && hol.type === 'cuti');
+        const isToday = (dk === todayKey);
+
+        const daySppd = cachedUsage.filter(rec => doSppdDatesOverlap(dk, dk, rec.tgl_berangkat, rec.tgl_kembali));
+        const dayCuti = cachedCuti[dk] || [];
+
+        const hasMySppdConflict = daySppd.some(rec => {
+          const names = Array.isArray(rec.orang_list) ? rec.orang_list : [rec.pegawai_nama];
+          return names.some(n => formPeople.some(fp => cleanSppdNama(n) === fp.normNama));
+        });
+        const hasMyCutiConflict = dayCuti.some(c =>
+          formPeople.some(fp => (normalizeSppdNip(c.nip) && fp.normNip && normalizeSppdNip(c.nip) === fp.normNip) || cleanSppdNama(c.nama) === fp.normNama)
+        );
+
+        cellLookup[dk] = { daySppd, dayCuti, hol, isSunday };
+
+        const cls = ['sppd-minical-cell'];
+        if (isSunday) cls.push('is-sunday');
+        if (isNat) cls.push('is-holiday-national');
+        if (isGovCuti) cls.push('is-cuti-bersama');
+        if (isToday) cls.push('is-today');
+        if (selStart && dk >= selStart && dk <= (selEnd || selStart)) cls.push('in-range');
+        if (selStart && (dk === selStart || dk === selEnd)) cls.push('is-range-end');
+
+        const dots = [];
+        if (isNat) dots.push(`<span title="${escapeHtmlHelper(hol.name)}">🔴</span>`);
+        else if (isGovCuti) dots.push(`<span title="${escapeHtmlHelper(hol.name)}">🟠</span>`);
+        if (dayCuti.length > 0) {
+          dots.push(`<span class="sppd-mc-dot ${hasMyCutiConflict ? 'conflict' : 'cuti'}" title="${dayCuti.length} pegawai cuti">🏖️${dayCuti.length}</span>`);
+        }
+        if (daySppd.length > 0) {
+          dots.push(`<span class="sppd-mc-dot ${hasMySppdConflict ? 'conflict' : 'sppd'}" title="${daySppd.length} SPPD terdaftar">💼${daySppd.length}</span>`);
+        }
+
+        html += `
+          <div class="${cls.join(' ')}" data-sppd-mc-date="${dk}">
+            <span class="sppd-minical-day">${day}</span>
+            <div class="sppd-minical-badges">${dots.join('')}</div>
+          </div>
+        `;
+      }
+
+      grid.innerHTML = html;
+      updatePickHint();
+
+      grid.querySelectorAll('.sppd-minical-cell[data-sppd-mc-date]').forEach((cell) => {
+        cell.addEventListener('click', () => {
+          const dk = cell.getAttribute('data-sppd-mc-date');
+          const bEl = document.getElementById('sppdInputTglBerangkat');
+          const kEl = document.getElementById('sppdInputTglKembali');
+          const oneDay = document.getElementById('sppdChkOneDay')?.checked;
+
+          if (oneDay) {
+            if (bEl) bEl.value = dk;
+            if (kEl) kEl.value = dk;
+            pickStage = 'start';
+          } else {
+            if (pickStage === 'start' || !bEl?.value || dk < bEl.value) {
+              if (bEl) bEl.value = dk;
+              if (kEl) kEl.value = dk;
+              pickStage = 'end';
+            } else {
+              if (kEl) kEl.value = dk;
+              pickStage = 'start';
+            }
+          }
+
+          window.syncSppdDateRangeRules('auto');
+          syncSppdLptData();
+          if (typeof window.checkSppdDateAndPeopleUsage === 'function') {
+            window.checkSppdDateAndPeopleUsage(false);
+          }
+          const dInfo = cellLookup[dk] || { daySppd: [], dayCuti: [], hol: null, isSunday: false };
+          showDayDetail(dk, dInfo.daySppd, dInfo.dayCuti, dInfo.hol, dInfo.isSunday);
+        });
+      });
+    };
+
+    const toggle = async () => {
+      const card = document.getElementById('sppdMiniCalContainer');
+      const btn = document.getElementById('btnOpenSppdMiniCal');
+      if (!card) return;
+      const openNow = card.style.display === 'none';
+      card.style.display = openNow ? 'block' : 'none';
+      if (btn) btn.classList.toggle('is-active', openNow);
+      if (openNow) {
+        const bVal = document.getElementById('sppdInputTglBerangkat')?.value || '';
+        if (/^\d{4}-\d{2}-\d{2}$/.test(bVal)) {
+          curYear = parseInt(bVal.slice(0, 4), 10);
+          curMonth = parseInt(bVal.slice(5, 7), 10);
+        }
+        pickStage = 'start';
+        await render(true);
+      }
+    };
+
+    const bind = () => {
+      const btnOpen = document.getElementById('btnOpenSppdMiniCal');
+      const btnClose = document.getElementById('btnCloseSppdMiniCal');
+      const btnPrev = document.getElementById('btnSppdMiniCalPrev');
+      const btnNext = document.getElementById('btnSppdMiniCalNext');
+      const mSel = document.getElementById('sppdMiniCalMonth');
+      const ySel = document.getElementById('sppdMiniCalYear');
+
+      if (btnOpen) btnOpen.addEventListener('click', toggle);
+      if (btnClose) btnClose.addEventListener('click', () => {
+        const card = document.getElementById('sppdMiniCalContainer');
+        if (card) card.style.display = 'none';
+        if (btnOpen) btnOpen.classList.remove('is-active');
+      });
+      if (btnPrev) btnPrev.addEventListener('click', async () => {
+        let prevY = curYear;
+        curMonth -= 1;
+        if (curMonth < 1) { curMonth = 12; curYear = Math.max(2025, curYear - 1); }
+        await render(curYear !== prevY || cachedUsage.length === 0);
+      });
+      if (btnNext) btnNext.addEventListener('click', async () => {
+        let prevY = curYear;
+        curMonth += 1;
+        if (curMonth > 12) { curMonth = 1; curYear = Math.min(2028, curYear + 1); }
+        await render(curYear !== prevY || cachedUsage.length === 0);
+      });
+      if (mSel) mSel.addEventListener('change', async (e) => {
+        curMonth = parseInt(e.target.value, 10) || 1;
+        await render(false);
+      });
+      if (ySel) ySel.addEventListener('change', async (e) => {
+        curYear = parseInt(e.target.value, 10) || new Date().getFullYear();
+        await render(true);
+      });
+    };
+
+    bind();
+    return { isOpen, render, updatePickHint, toggle };
+  })();
 
   // Bind live conflict check on SPPD date, pegawai, and pengikut fields
   ['sppdInputTglBerangkat', 'sppdInputTglKembali', 'sppdInputPegawai',
@@ -8823,6 +9387,29 @@ document.addEventListener('DOMContentLoaded', () => {
           showToast ? showToast(msg, 'error') : alert(msg);
         }
         return;
+      }
+      if (check.hasLeaveConflict && check.leaveConflicts.length > 0) {
+        const leaveSummary = check.leaveConflicts
+          .map(lc => `${lc.nama} (${lc.jenis_cuti}: ${lc.dates.join(', ')})`)
+          .join('; ');
+        let proceedAnyway = false;
+        if (typeof Swal !== 'undefined') {
+          const cf = await Swal.fire({
+            icon: 'warning',
+            title: 'Pegawai Sedang Cuti!',
+            html: `<div style="font-size:13px;line-height:1.5;">Data berikut tercatat sedang cuti pada tanggal SPPD:<br><strong style="color:#fda4af;">${escapeHtmlHelper(leaveSummary)}</strong><br><br>Tetap lanjutkan simpan SPPD?</div>`,
+            showCancelButton: true,
+            confirmButtonText: 'Tetap Simpan',
+            cancelButtonText: 'Batal & Periksa Tanggal',
+            confirmButtonColor: '#ef4444',
+            background: '#0f172a',
+            color: '#ffffff'
+          });
+          proceedAnyway = Boolean(cf && cf.isConfirmed);
+        } else {
+          proceedAnyway = confirm(`Pegawai tercatat sedang cuti (${leaveSummary}). Tetap simpan SPPD?`);
+        }
+        if (!proceedAnyway) return;
       }
 
       const pengikutData = collectSppdPengikutPayload();
@@ -11274,6 +11861,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
       if (typeof applySppdPegawaiAccessLock === 'function') applySppdPegawaiAccessLock();
       this.syncSelectWidgets(['sppdInputPegawai', 'sppdPengikutSelect1', 'sppdPengikutSelect2', 'sppdPengikutSelect3', 'sppdPengikutSelect4', 'lptSelectPetugas1']);
+      if (typeof window.syncSppdDateRangeRules === 'function') window.syncSppdDateRangeRules('restore');
       if (typeof syncSppdLptData === 'function') syncSppdLptData();
     },
 
@@ -12038,6 +12626,9 @@ document.addEventListener('DOMContentLoaded', () => {
         }
         if (sppdInputTglKembali && tmpl.tgl_kembali) {
           sppdInputTglKembali.value = tmpl.tgl_kembali;
+        }
+        if (typeof window.syncSppdDateRangeRules === 'function') {
+          window.syncSppdDateRangeRules('restore');
         }
         if (sppdInputPegawai && isAdmin && tmpl.pegawai_nama) {
           sppdInputPegawai.value = tmpl.pegawai_nama;
