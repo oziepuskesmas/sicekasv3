@@ -3585,7 +3585,7 @@ body.theme-light .btn-poa-back-mine:hover {
 .bulk-date-badge {
   font-size: 12.5px;
   font-weight: 700;
-  color: #ffffff;
+  color: var(--text-main, #ffffff);
   display: flex;
   align-items: center;
   gap: 4px;
@@ -3593,6 +3593,14 @@ body.theme-light .btn-poa-back-mine:hover {
 
 .bulk-date-badge.weekend {
   color: #f87171;
+}
+
+body.theme-light .bulk-date-badge {
+  color: #0f172a;
+}
+
+body.theme-light .bulk-date-badge.weekend {
+  color: #dc2626;
 }
 
 .bulk-input {
