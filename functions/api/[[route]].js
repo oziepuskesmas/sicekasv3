@@ -996,6 +996,22 @@ async function handleApiRequest(request, env, ctx) {
       const username = (url.searchParams.get('username') || '').trim();
       const allFlag = url.searchParams.get('all');
 
+      if (isSupabaseConfigured(env)) {
+        try {
+          const allRows = await supabaseRequest(env, 'kolaborasi_request?select=*&order=created_at.desc');
+          let filtered = Array.isArray(allRows) ? allRows : [];
+          if (!allFlag && (nip || nama || username)) {
+            const namaLower = nama.toLowerCase();
+            filtered = filtered.filter(r =>
+              (nip && (r.to_nip === nip || r.from_nip === nip)) ||
+              (username && (r.to_username === username || r.from_username === username)) ||
+              (namaLower && (String(r.to_nama || '').toLowerCase().includes(namaLower) || String(r.from_nama || '').toLowerCase().includes(namaLower)))
+            );
+          }
+          return jsonResponse({ success: true, total: filtered.length, data: filtered, db_engine: 'supabase' });
+        } catch (sbErr) {}
+      }
+
       // Auto-migration: Ensure table exists
       try {
         await db.prepare(`
@@ -1269,7 +1285,10 @@ async function handleApiRequest(request, env, ctx) {
       const { id } = body;
       if (!id) return jsonResponse({ success: false, error: 'ID request wajib diisi.' }, 400);
 
-      await db.prepare('DELETE FROM kolaborasi_request WHERE id = ?').bind(id).run();
+      if (isSupabaseConfigured(env)) {
+        await supabaseRequest(env, `kolaborasi_request?id=eq.${encodeURIComponent(id)}`, { method: 'DELETE' }).catch(() => {});
+      }
+      if (db) await db.prepare('DELETE FROM kolaborasi_request WHERE id = ?').bind(id).run();
       return jsonResponse({ success: true, message: 'Request kolaborasi berhasil dihapus.' });
     }
 
