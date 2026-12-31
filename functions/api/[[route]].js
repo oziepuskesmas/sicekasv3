@@ -201,20 +201,38 @@ async function handleApiRequest(request, env, ctx) {
     // ------------------------------------------------------------------------
     if (pathname === '/api/health' || pathname === '/api/ping') {
       const start = Date.now();
-      const countRes = await db.prepare('SELECT COUNT(*) AS total FROM users').first();
+      const useSupabase = isSupabaseConfigured(env);
+      let totalUsers = 0;
+      let supabaseOk = false;
+
+      if (useSupabase) {
+        try {
+          const rows = await supabaseRequest(env, 'users?select=id');
+          totalUsers = Array.isArray(rows) ? rows.length : 0;
+          supabaseOk = true;
+        } catch (sbErr) {
+          console.warn('Supabase health check error:', sbErr.message);
+        }
+      }
+      if (!supabaseOk) {
+        const countRes = await db.prepare('SELECT COUNT(*) AS total FROM users').first();
+        totalUsers = countRes?.total || 0;
+      }
       const latency = Date.now() - start;
 
       return jsonResponse({
         success: true,
         status: 'ONLINE',
-        app: 'SICEKAS v2.0',
-        platform: 'Cloudflare Pages & D1 Database',
+        app: 'SICEKAS v3.0',
+        platform: supabaseOk ? 'Cloudflare Workers + Supabase (PostgreSQL)' : 'Cloudflare Pages & D1 Database',
+        db_engine: supabaseOk ? 'supabase' : 'd1',
         edge_colo: request.cf?.colo || 'CGK',
         edge_country: request.cf?.country || 'ID',
-        d1_connected: true,
-        supabase_configured: isSupabaseConfigured(env),
+        d1_connected: Boolean(db),
+        supabase_configured: useSupabase,
+        supabase_connected: supabaseOk,
         supabase_url: env.SUPABASE_URL || null,
-        total_registered_users: countRes?.total || 0,
+        total_registered_users: totalUsers,
         latency_ms: latency,
         timestamp: new Date().toISOString()
       });
@@ -235,12 +253,30 @@ async function handleApiRequest(request, env, ctx) {
       const uClean = uTrim.toLowerCase().replace(/^(nip\.|nrp\.)\s*/i, '').trim();
 
       let user = null;
-      try {
-        user = await db.prepare(
-          'SELECT * FROM users WHERE (LOWER(TRIM(username)) = ? OR REPLACE(REPLACE(nip, " ", ""), ".", "") = REPLACE(REPLACE(?, " ", ""), ".", "") OR LOWER(TRIM(nama)) = ? OR LOWER(nama) LIKE ?) AND is_active = 1'
-        ).bind(uClean, uClean, uClean, `%${uClean}%`).first();
-      } catch (dbErr) {
-        console.warn('DB search user error:', dbErr);
+      if (isSupabaseConfigured(env)) {
+        try {
+          const allUsers = await supabaseRequest(env, 'users?select=*&is_active=eq.1');
+          if (Array.isArray(allUsers)) {
+            const normClean = uClean.replace(/[\s.]/g, '');
+            user = allUsers.find(u =>
+              String(u.username || '').trim().toLowerCase() === uClean ||
+              String(u.nip || '').replace(/[\s.]/g, '') === normClean ||
+              String(u.nama || '').trim().toLowerCase() === uClean ||
+              String(u.nama || '').toLowerCase().includes(uClean)
+            ) || null;
+          }
+        } catch (sbErr) {
+          console.warn('Supabase login search error:', sbErr.message);
+        }
+      }
+      if (!user) {
+        try {
+          user = await db.prepare(
+            'SELECT * FROM users WHERE (LOWER(TRIM(username)) = ? OR REPLACE(REPLACE(nip, " ", ""), ".", "") = REPLACE(REPLACE(?, " ", ""), ".", "") OR LOWER(TRIM(nama)) = ? OR LOWER(nama) LIKE ?) AND is_active = 1'
+          ).bind(uClean, uClean, uClean, `%${uClean}%`).first();
+        } catch (dbErr) {
+          console.warn('DB search user error:', dbErr);
+        }
       }
 
       if (!user) {
@@ -278,17 +314,37 @@ async function handleApiRequest(request, env, ctx) {
       if (passCheck.needsUpgrade && user.id) {
         try {
           const upgradedHash = await hashPasswordPBKDF2(password);
+          if (isSupabaseConfigured(env)) {
+            await supabaseRequest(env, `users?id=eq.${encodeURIComponent(user.id)}`, {
+              method: 'PATCH',
+              body: { password_hash: upgradedHash, updated_at: new Date().toISOString() }
+            }).catch(() => {});
+          }
           await db.prepare('UPDATE users SET password_hash = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?').bind(upgradedHash, user.id).run();
         } catch (upErr) {}
       }
 
-      // Issue server-side session token in D1 + HttpOnly cookie
+      // Issue server-side session token in Supabase + D1 + HttpOnly cookie
       let sessionToken = '';
       let cookieHeader = '';
       try {
-        await ensureSessionsTable();
         sessionToken = generateSessionToken();
         const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
+        if (isSupabaseConfigured(env)) {
+          await supabaseRequest(env, 'user_sessions', {
+            method: 'POST',
+            body: {
+              token: sessionToken,
+              user_id: user.id || null,
+              username: user.username,
+              nip: user.nip || '',
+              nama: user.nama || '',
+              role: user.role || 'Petugas Puskesmas',
+              expires_at: expiresAt
+            }
+          }).catch(() => {});
+        }
+        await ensureSessionsTable();
         await db.prepare(
           'INSERT INTO user_sessions (token, user_id, username, nip, nama, role, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)'
         ).bind(sessionToken, user.id || null, user.username, user.nip || '', user.nama || '', user.role || 'Petugas Puskesmas', expiresAt).run();
@@ -316,6 +372,9 @@ async function handleApiRequest(request, env, ctx) {
     if (pathname === '/api/auth/logout' && method === 'POST') {
       const token = getSessionTokenFromRequest(request);
       if (token) {
+        if (isSupabaseConfigured(env)) {
+          await supabaseRequest(env, `user_sessions?token=eq.${encodeURIComponent(token)}`, { method: 'DELETE' }).catch(() => {});
+        }
         try {
           await ensureSessionsTable();
           await db.prepare('DELETE FROM user_sessions WHERE token = ?').bind(token).run();
