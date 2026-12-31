@@ -19464,10 +19464,9 @@ document.addEventListener('DOMContentLoaded', () => {
 
     canApproveCuti() {
       const actor = getSppdActorContext();
-      if (isSppdAdminUser(actor)) return true;
       const roleLower = String(actor.role || '').toLowerCase();
       const uname = String(actor.username || '').toLowerCase().trim();
-      return roleLower.includes('kepala puskesmas') || uname === 'rina';
+      return roleLower.includes('super admin') || roleLower.includes('kepala puskesmas') || uname === 'ozie' || uname === 'rina';
     },
 
     expandWorkingDates(startStr, endStr) {
@@ -19665,9 +19664,11 @@ document.addEventListener('DOMContentLoaded', () => {
       const tabCalendar = document.getElementById('tabBtnCutiCalendar');
       const tabList = document.getElementById('tabBtnCutiList');
       const tabRekap = document.getElementById('tabBtnCutiRekap');
+      const tabConfirm = document.getElementById('tabBtnCutiConfirm');
       if (tabCalendar) tabCalendar.addEventListener('click', () => this.switchTab('calendar'));
       if (tabList) tabList.addEventListener('click', () => this.switchTab('list'));
       if (tabRekap) tabRekap.addEventListener('click', () => this.switchTab('rekap'));
+      if (tabConfirm) tabConfirm.addEventListener('click', () => this.switchTab('confirm'));
 
       const calPrev = document.getElementById('btnCutiCalPrev');
       const calNext = document.getElementById('btnCutiCalNext');
@@ -19727,21 +19728,69 @@ document.addEventListener('DOMContentLoaded', () => {
     },
 
     switchTab(tab) {
-      const targetTab = (tab === 'list' || tab === 'rekap' || tab === 'calendar') ? tab : 'calendar';
+      const allowed = (tab === 'list' || tab === 'rekap' || tab === 'calendar' || (tab === 'confirm' && this.canApproveCuti()));
+      const targetTab = allowed ? tab : 'calendar';
       this.activeTab = targetTab;
       const tCal = document.getElementById('tabBtnCutiCalendar');
       const tList = document.getElementById('tabBtnCutiList');
       const tRekap = document.getElementById('tabBtnCutiRekap');
+      const tConfirm = document.getElementById('tabBtnCutiConfirm');
       const pCal = document.getElementById('cutiPanelCalendar');
       const pList = document.getElementById('cutiPanelList');
       const pRekap = document.getElementById('cutiPanelRekap');
+      const pConfirm = document.getElementById('cutiPanelConfirm');
       if (tCal) tCal.classList.toggle('active', targetTab === 'calendar');
       if (tList) tList.classList.toggle('active', targetTab === 'list');
       if (tRekap) tRekap.classList.toggle('active', targetTab === 'rekap');
+      if (tConfirm) tConfirm.classList.toggle('active', targetTab === 'confirm');
       if (pCal) pCal.style.display = targetTab === 'calendar' ? 'block' : 'none';
       if (pList) pList.style.display = targetTab === 'list' ? 'block' : 'none';
       if (pRekap) pRekap.style.display = targetTab === 'rekap' ? 'block' : 'none';
+      if (pConfirm) pConfirm.style.display = targetTab === 'confirm' ? 'block' : 'none';
       if (targetTab === 'calendar') this.renderCalendar();
+      if (targetTab === 'confirm') this.renderConfirmList();
+    },
+
+    renderConfirmList() {
+      const container = document.getElementById('cutiConfirmListContainer');
+      if (!container) return;
+      if (!this.canApproveCuti()) {
+        container.innerHTML = `<div class="cuti-empty-state">Hanya Kepala Puskesmas dan Super Admin yang memiliki akses konfirmasi cuti.</div>`;
+        return;
+      }
+      const pending = (this.requests || []).filter(r =>
+        r.jenis_cuti === 'Cuti Tahunan' && r.status_acc === 'Belum ACC Kepala Puskesmas'
+      );
+      if (pending.length === 0) {
+        container.innerHTML = `<div class="cuti-empty-state">✅ Tidak ada pengajuan Cuti Tahunan yang menunggu konfirmasi / ACC.</div>`;
+        return;
+      }
+      container.innerHTML = pending.map((r) => `
+        <div class="cuti-req-card pending-acc" data-cuti-id="${escapeHtmlHelper(r.id)}">
+          <div class="cuti-req-top">
+            <div>
+              <div class="cuti-req-name">${escapeHtmlHelper(r.petugas_nama)}</div>
+              <div class="cuti-req-meta">${escapeHtmlHelper(r.status_kepegawaian || '-')} • ${escapeHtmlHelper(r.petugas_nip || '-')}</div>
+            </div>
+            <span class="cuti-badge-status pending">⏳ ${escapeHtmlHelper(r.status_acc)}</span>
+          </div>
+          <div class="cuti-req-details">
+            <div><strong>Tanggal:</strong> ${escapeHtmlHelper(r.tanggal_mulai)}${r.tanggal_selesai && r.tanggal_selesai !== r.tanggal_mulai ? ` s/d ${escapeHtmlHelper(r.tanggal_selesai)}` : ''} (<strong>${r.jumlah_hari} hari kerja</strong>)</div>
+            ${r.alasan ? `<div><strong>Alasan:</strong> ${escapeHtmlHelper(r.alasan)}</div>` : ''}
+          </div>
+          <div class="cuti-req-actions">
+            <button type="button" class="cuti-act-btn approve" data-cuti-confirm-action="approve" data-id="${escapeHtmlHelper(r.id)}">✓ ACC Kepala Puskesmas</button>
+            <button type="button" class="cuti-act-btn reject" data-cuti-confirm-action="reject" data-id="${escapeHtmlHelper(r.id)}">✕ Tolak</button>
+          </div>
+        </div>
+      `).join('');
+      container.querySelectorAll('[data-cuti-confirm-action]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const act = btn.getAttribute('data-cuti-confirm-action');
+          const id = btn.getAttribute('data-id');
+          this.handleApprove(id, act);
+        });
+      });
     },
 
     setCalendarYear(yr) {
@@ -19896,6 +19945,15 @@ document.addEventListener('DOMContentLoaded', () => {
         tabBadge.textContent = `${myPending} Belum ACC`;
         tabBadge.style.display = myPending > 0 ? 'inline-flex' : 'none';
       }
+      const tabConfirmBtn = document.getElementById('tabBtnCutiConfirm');
+      const tabConfirmBadge = document.getElementById('cutiTabConfirmBadge');
+      if (tabConfirmBtn) {
+        tabConfirmBtn.style.display = this.canApproveCuti() ? 'inline-flex' : 'none';
+      }
+      if (tabConfirmBadge) {
+        tabConfirmBadge.textContent = String(pendingCount);
+        tabConfirmBadge.style.display = (this.canApproveCuti() && pendingCount > 0) ? 'inline-flex' : 'none';
+      }
 
       this.renderStatCards();
       this.updateJenisRuleBanner();
@@ -19903,6 +19961,7 @@ document.addEventListener('DOMContentLoaded', () => {
       this.renderCalendar();
       this.renderRequestList();
       this.renderRekapTable();
+      this.renderConfirmList();
     },
 
     formatShortCalendarName(fullName) {
