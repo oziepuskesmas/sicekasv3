@@ -2466,7 +2466,36 @@ async function handleApiRequest(request, env, ctx) {
       const creatorUsername = (authRes.user && authRes.user.username) || (item.actor && item.actor.username) || item.created_by_username || '';
       const creatorNama = (authRes.user && authRes.user.nama) || (item.actor && item.actor.nama) || item.created_by_nama || item.petugas_nama || '';
 
-      await db.prepare(`
+      if (isSupabaseConfigured(env)) {
+        await supabaseRequest(env, 'sppd_lpt?on_conflict=id', {
+          method: 'POST',
+          headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
+          body: {
+            id,
+            no_surat: item.no_surat || '090/001/PKM-BK/2026',
+            tanggal_surat: item.tanggal_surat || new Date().toISOString().slice(0, 10),
+            petugas_nip: item.petugas_nip || '',
+            petugas_nama: item.petugas_nama || '',
+            maksud_perjalanan: item.maksud_perjalanan || '',
+            tempat_tujuan: item.tempat_tujuan || '',
+            tanggal_berangkat: item.tanggal_berangkat || new Date().toISOString().slice(0, 10),
+            tanggal_kembali: item.tanggal_kembali || new Date().toISOString().slice(0, 10),
+            lama_hari: parseInt(item.lama_hari) || 1,
+            alat_angkut: item.alat_angkut || 'Kendaraan Pribadi',
+            hasil_kegiatan: item.hasil_kegiatan || '',
+            kendala_masalah: item.kendala_masalah || '',
+            saran_tindak_lanjut: item.saran_tindak_lanjut || '',
+            foto_dokumentasi: fotoJson,
+            pengikut_data: pengikutJson,
+            created_by_username: creatorUsername,
+            created_by_nama: creatorNama,
+            updated_at: new Date().toISOString()
+          }
+        }).catch(() => {});
+      }
+
+      if (db) {
+        await db.prepare(`
         INSERT INTO sppd_lpt (id, no_surat, tanggal_surat, petugas_nip, petugas_nama, maksud_perjalanan, tempat_tujuan, tanggal_berangkat, tanggal_kembali, lama_hari, alat_angkut, hasil_kegiatan, kendala_masalah, saran_tindak_lanjut, foto_dokumentasi, pengikut_data, created_by_username, created_by_nama, updated_at)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
         ON CONFLICT(id) DO UPDATE SET
@@ -2506,8 +2535,9 @@ async function handleApiRequest(request, env, ctx) {
         creatorUsername,
         creatorNama
       ).run();
+      }
 
-      return jsonResponse({ success: true, message: 'SPPD & LPT berhasil disimpan ke Cloudflare D1!', id });
+      return jsonResponse({ success: true, message: 'SPPD & LPT berhasil disimpan!', id });
     }
 
     if (pathname === '/api/sppd/delete' && (method === 'DELETE' || method === 'POST')) {
@@ -4194,14 +4224,29 @@ async function handleApiRequest(request, env, ctx) {
           isPrivileged = canUserApproveCuti(actorUser);
         }
 
-        const [cutiRes, adjRes, staffList] = await Promise.all([
-          db.prepare('SELECT * FROM pengajuan_cuti ORDER BY created_at DESC').all(),
-          db.prepare('SELECT * FROM cuti_penyesuaian').all(),
-          loadAllStaffListForCuti()
-        ]);
-
-        const allCuti = cutiRes.results || [];
-        const allAdj = adjRes.results || [];
+        let allCuti = [];
+        let allAdj = [];
+        const staffList = await loadAllStaffListForCuti();
+        let loadedFromSupabase = false;
+        if (isSupabaseConfigured(env)) {
+          try {
+            const [sbCuti, sbAdj] = await Promise.all([
+              supabaseRequest(env, 'pengajuan_cuti?select=*&order=created_at.desc'),
+              supabaseRequest(env, 'cuti_penyesuaian?select=*')
+            ]);
+            allCuti = Array.isArray(sbCuti) ? sbCuti : [];
+            allAdj = Array.isArray(sbAdj) ? sbAdj : [];
+            loadedFromSupabase = true;
+          } catch (sbErr) {}
+        }
+        if (!loadedFromSupabase && db) {
+          const [cutiRes, adjRes] = await Promise.all([
+            db.prepare('SELECT * FROM pengajuan_cuti ORDER BY created_at DESC').all(),
+            db.prepare('SELECT * FROM cuti_penyesuaian').all()
+          ]);
+          allCuti = cutiRes.results || [];
+          allAdj = adjRes.results || [];
+        }
         const yearCuti = allCuti.filter(r => Number(r.tahun) === tahun);
 
         // Daily slot availability for Cuti Tahunan & non-sensitive Cuti Sakit presence is visible to all users
