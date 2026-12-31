@@ -19787,6 +19787,7 @@ body.sidebar-hidden .main-content {
 .sidebar.collapsed .nav-text,
 .sidebar.collapsed .nav-badge,
 .sidebar.collapsed .sidebar-badge,
+.sidebar.collapsed .sidebar-badge-counter,
 .sidebar.collapsed .badge-dev,
 .sidebar.collapsed .badge-portal,
 .sidebar.collapsed .badge-cloud,
