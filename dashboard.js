@@ -5305,26 +5305,23 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     };
 
-    // 1. Kepala Puskesmas
+    // 1. Kepala Puskesmas (strictly detected from role === 'Kepala Puskesmas')
     if (signKepala) {
       const currentVal = signKepala.value;
-      let kapusList = staffList.filter(p => {
-        const r = getOfficerRole(p);
-        return r === 'Kepala Puskesmas' || p.jabatan === 'Kepala Puskesmas' || (p.nama && p.nama.includes('dr. Rina Indriati'));
+      const kapusList = staffList.filter(p => {
+        const r = (getOfficerRole(p) || '').trim().toLowerCase();
+        return r === 'kepala puskesmas';
       });
 
-      if (kapusList.length === 0) {
-        kapusList = staffList.filter(p => p.nama && p.nama.includes('dr. Rina Indriati'));
+      if (kapusList.length > 0) {
+        signKepala.innerHTML = kapusList.map((p, idx) => `
+          <option value="${p.nama}" data-nip="${p.nip}" ${(p.nama === currentVal || (!currentVal && idx === 0)) ? 'selected' : ''}>
+            ${p.nama}
+          </option>
+        `).join('');
+      } else {
+        signKepala.innerHTML = '<option value="">(Belum ada akun berole Kepala Puskesmas di Cloud)</option>';
       }
-      if (kapusList.length === 0) {
-        kapusList = [{ nama: 'dr. Rina Indriati', nip: '19740404 201411 2 001', jabatan: 'Kepala Puskesmas' }];
-      }
-
-      signKepala.innerHTML = kapusList.map(p => `
-        <option value="${p.nama}" data-nip="${p.nip}" ${p.nama === currentVal || (p.nama && p.nama.includes('dr. Rina Indriati')) ? 'selected' : ''}>
-          ${p.nama}
-        </option>
-      `).join('');
 
       if (sigKepalaName && signKepala.value) {
         sigKepalaName.textContent = signKepala.value;
@@ -5332,12 +5329,12 @@ document.addEventListener('DOMContentLoaded', () => {
       syncEnhancedSelect(signKepala);
     }
 
-    // 2. Verifikator (PJ Klaster)
+    // 2. Verifikator (strictly detected from role === 'PJ Klaster')
     if (signVerifikator) {
       const currentVal = signVerifikator.value;
       const verifList = staffList.filter(p => {
         const r = (getOfficerRole(p) || '').trim().toLowerCase();
-        return r === 'pj klaster' || p.jabatan === 'PJ Klaster';
+        return r === 'pj klaster';
       });
 
       let verifHtml = `<option value="" ${!currentVal ? 'selected' : ''}>-- Kosongkan Verifikator --</option>`;
