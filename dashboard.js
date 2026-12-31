@@ -20346,6 +20346,29 @@ document.addEventListener('DOMContentLoaded', () => {
         return;
       }
 
+      // Cek duplikat pengajuan cuti pada tanggal yang sama/beririsan untuk pegawai ini
+      const dupLocal = (this.requests || []).find((r) => {
+        if (!r || r.status_acc === 'Ditolak' || r.status_acc === 'Dibatalkan') return false;
+        if (!this.doesCutiPersonMatch(r, bal)) return false;
+        return !(String(r.tanggal_selesai || r.tanggal_mulai) < tglMulai || String(r.tanggal_mulai) > tglSelesai);
+      });
+      if (dupLocal) {
+        const msg = `Anda sudah memiliki pengajuan ${dupLocal.jenis_cuti} pada tanggal ${dupLocal.tanggal_mulai}${dupLocal.tanggal_selesai && dupLocal.tanggal_selesai !== dupLocal.tanggal_mulai ? ` s/d ${dupLocal.tanggal_selesai}` : ''} (${dupLocal.status_acc}). Tidak dapat mengajukan tanggal yang sama.`;
+        if (typeof Swal !== 'undefined') {
+          Swal.fire({ icon: 'warning', title: 'Pengajuan Duplikat Ditolak', text: msg, background: '#0f172a', color: '#ffffff' });
+        } else {
+          showToast(msg, 'error');
+        }
+        return;
+      }
+
+      const submitBtn = document.getElementById('btnSubmitCuti');
+      const origBtnHtml = submitBtn ? submitBtn.innerHTML : '';
+      if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.innerHTML = '<span>⏳ Mengirim...</span>';
+      }
+
       const staffObj = this.getStaffCatalog().find(s => this.doesCutiPersonMatch(s, bal)) || {};
       const payload = {
         id: `cuti-${Date.now()}-${Math.random().toString(36).substr(2, 5)}`,
@@ -20365,7 +20388,15 @@ document.addEventListener('DOMContentLoaded', () => {
         lampiran_url: ''
       };
 
-      const res = await CloudflareDB.saveCutiRequest(payload);
+      let res;
+      try {
+        res = await CloudflareDB.saveCutiRequest(payload);
+      } finally {
+        if (submitBtn) {
+          submitBtn.disabled = false;
+          submitBtn.innerHTML = origBtnHtml || '<span>📩 Kirim Pengajuan Cuti</span>';
+        }
+      }
       if (res && res.isLocalFallback) {
         // Local validation + localStorage fallback for offline/static server
         const fb = this.computeLocalFallbackState(payload.tahun);
@@ -20404,6 +20435,28 @@ document.addEventListener('DOMContentLoaded', () => {
         return;
       } else {
         showToast(res.message || '✓ Pengajuan cuti berhasil dikirim!', 'success');
+      }
+
+      // Auto-tutup popup modal form setelah berhasil kirim
+      const wsGrid = document.getElementById('cutiWorkspaceGrid');
+      const bd = document.getElementById('cutiFormBackdrop');
+      const toggleBtn = document.getElementById('btnOpenCutiFormToggle');
+      if (wsGrid) wsGrid.classList.add('cuti-form-collapsed');
+      if (bd) bd.classList.remove('is-open');
+      if (toggleBtn) toggleBtn.textContent = '+ Ajukan Cuti';
+
+      if (typeof Swal !== 'undefined') {
+        const rangeLabel = (tglSelesai && tglSelesai !== tglMulai) ? `${tglMulai} s/d ${tglSelesai}` : tglMulai;
+        const statusLabel = jenis === 'Cuti Tahunan' ? 'Belum ACC Kepala Puskesmas' : 'Tercatat (Cuti Sakit)';
+        Swal.fire({
+          icon: 'success',
+          title: 'Pengajuan Cuti Berhasil Diajukan!',
+          html: `<div style="font-size:13px;line-height:1.55;text-align:left;"><strong>Pegawai:</strong> ${escapeHtmlHelper(payload.petugas_nama)}<br><strong>Jenis:</strong> ${escapeHtmlHelper(jenis)}<br><strong>Tanggal:</strong> ${escapeHtmlHelper(rangeLabel)} (${jumlahHari} hari kerja)<br><strong>Status:</strong> ${escapeHtmlHelper(statusLabel)}</div>`,
+          confirmButtonText: 'OK',
+          confirmButtonColor: '#10b981',
+          background: '#0f172a',
+          color: '#ffffff'
+        });
       }
 
       const alasanEl = document.getElementById('cutiInputAlasan');

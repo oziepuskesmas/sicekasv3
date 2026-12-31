@@ -4480,6 +4480,22 @@ async function handleApiRequest(request, env, ctx) {
         const allAdj = adjRes.results || [];
         const id = item.id || `cuti-${Date.now()}-${Math.random().toString(36).substr(2, 5)}`;
 
+        // Cegah pengajuan duplikat/beririsan untuk pegawai yang sama pada tanggal aktif
+        const dup = allCuti.find(r => {
+          if (!r || r.id === id) return false;
+          if (r.status_acc === 'Ditolak' || r.status_acc === 'Dibatalkan') return false;
+          const sameUser = String(r.username || '').toLowerCase() === String(targetStaff.username || '').toLowerCase()
+            || (r.petugas_nama && targetStaff.nama && String(r.petugas_nama).toLowerCase() === String(targetStaff.nama).toLowerCase());
+          if (!sameUser) return false;
+          return !(String(r.tanggal_selesai || r.tanggal_mulai) < tglMulai || String(r.tanggal_mulai) > tglSelesai);
+        });
+        if (dup) {
+          return jsonResponse({
+            success: false,
+            error: `Pengajuan duplikat: ${targetStaff.nama} sudah memiliki ${dup.jenis_cuti} pada ${dup.tanggal_mulai}${dup.tanggal_selesai && dup.tanggal_selesai !== dup.tanggal_mulai ? ` s/d ${dup.tanggal_selesai}` : ''} (${dup.status_acc}).`
+          }, 409);
+        }
+
         if (jenisCuti === 'Cuti Tahunan') {
           // 1. Validasi batas maksimal 2 pegawai per hari untuk Cuti Tahunan
           const slots = buildCutiDailySlots(allCuti.filter(r => Number(r.tahun) === tahun), id);
