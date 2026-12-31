@@ -8455,7 +8455,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   const MAX_DOK_PHOTOS = 30;
 
-  // Cloudflare R2 Upload Engine with Real-time Progress Bar
+  // Local-only Photo Insert Engine (no Cloudflare R2 upload, no filename caption)
   const uploadAndInsertPhoto = (fileOrBlob, defaultCaption = '') => {
     if (!dokPhotoContainer) return Promise.resolve(null);
 
@@ -8467,138 +8467,23 @@ document.addEventListener('DOMContentLoaded', () => {
       return Promise.resolve(null);
     }
 
-    const uploadId = `dok-upload-${Date.now()}-${Math.random().toString(36).substr(2, 6)}`;
-    const originalName = fileOrBlob.name || `foto_${Date.now()}.jpg`;
-    const fileSizeFormatted = fileOrBlob.size ? (fileOrBlob.size < 1024 * 1024 ? `${(fileOrBlob.size / 1024).toFixed(0)} KB` : `${(fileOrBlob.size / (1024 * 1024)).toFixed(1)} MB`) : '';
-
-    // Create Uploading Card with Progress UI in Container
-    const card = document.createElement('div');
-    card.className = 'dok-photo-card dok-uploading-card align-center';
-    card.id = uploadId;
-
-    card.innerHTML = `
-      <div class="dok-upload-overlay">
-        <div class="dok-upload-spinner-wrap">
-          <svg class="dok-spin-circle" viewBox="0 0 58 58">
-            <circle class="dok-spin-circle-bg" cx="29" cy="29" r="25"></circle>
-            <circle class="dok-spin-circle-bar" id="${uploadId}-bar" cx="29" cy="29" r="25"></circle>
-          </svg>
-          <span class="dok-upload-pct" id="${uploadId}-pct">0%</span>
-        </div>
-        <div class="dok-upload-info">
-          <div class="dok-upload-filename" title="${escapeHtmlHelper(originalName)}">${escapeHtmlHelper(originalName)}</div>
-          <div class="dok-upload-status">
-            <span class="dok-status-dot"></span>
-            <span id="${uploadId}-status-text">Mengunggah ke Cloudflare R2...</span>
-          </div>
-          <div class="dok-upload-progress-bar">
-            <div class="dok-upload-progress-fill" id="${uploadId}-fill"></div>
-          </div>
-          <div class="dok-upload-size-info">${fileSizeFormatted}</div>
-        </div>
-      </div>
-    `;
-
-    if (dokEmptyPlaceholder) {
-      dokPhotoContainer.insertBefore(card, dokEmptyPlaceholder);
-    } else {
-      dokPhotoContainer.appendChild(card);
-    }
-    updateDokEmptyState();
-
     return new Promise((resolve) => {
-      const xhr = new XMLHttpRequest();
-      const formData = new FormData();
-      formData.append('file', fileOrBlob, originalName);
-
-      const username = (window.SppdTemplateController && window.SppdTemplateController.getCurrentUsername) ? window.SppdTemplateController.getCurrentUsername() : 'Petugas';
-      formData.append('uploaded_by', username);
-
-      // Track Upload Progress
-      xhr.upload.addEventListener('progress', (e) => {
-        if (e.lengthComputable) {
-          const percent = Math.min(99, Math.round((e.loaded / e.total) * 100));
-          const pctEl = document.getElementById(`${uploadId}-pct`);
-          const fillEl = document.getElementById(`${uploadId}-fill`);
-          const barEl = document.getElementById(`${uploadId}-bar`);
-
-          if (pctEl) pctEl.textContent = `${percent}%`;
-          if (fillEl) fillEl.style.width = `${percent}%`;
-          if (barEl) {
-            const circumference = 2 * Math.PI * 25; // ~157.08
-            const offset = circumference - (percent / 100) * circumference;
-            barEl.style.strokeDashoffset = offset;
-          }
-        }
-      });
-
-      xhr.onreadystatechange = () => {
-        if (xhr.readyState === XMLHttpRequest.DONE) {
-          if (xhr.status >= 200 && xhr.status < 300) {
-            try {
-              const res = JSON.parse(xhr.responseText);
-              if (res.success && res.url) {
-                // Set 100% completion visual
-                const pctEl = document.getElementById(`${uploadId}-pct`);
-                const fillEl = document.getElementById(`${uploadId}-fill`);
-                const statusEl = document.getElementById(`${uploadId}-status-text`);
-                if (pctEl) pctEl.textContent = '100%';
-                if (fillEl) fillEl.style.width = '100%';
-                if (statusEl) statusEl.textContent = 'Menyisipkan foto...';
-
-                setTimeout(() => {
-                  card.remove();
-                  createPhotoCard(res.url, defaultCaption || originalName.replace(/\.[^/.]+$/, '').replace(/[-_]/g, ' '));
-                  updateDokEmptyState();
-                  if (window.FotoUploadLogManager && typeof window.FotoUploadLogManager.refreshBadge === 'function') {
-                    window.FotoUploadLogManager.refreshBadge();
-                  }
-                  if (typeof showToast === 'function') {
-                    showToast(`✓ Foto "${originalName}" berhasil diunggah ke Cloudflare R2!`, 'success');
-                  }
-                  resolve(res);
-                }, 180);
-                return;
-              }
-            } catch (parseErr) {
-              console.warn('Respon JSON parse error:', parseErr);
-            }
-          }
-
-          // Fallback if R2 returns non-ok or error
-          console.warn('Gagal upload ke R2, menggunakan fallback lokal...');
-          const statusEl = document.getElementById(`${uploadId}-status-text`);
-          if (statusEl) statusEl.textContent = 'Memuat pratinjau lokal...';
-
-          const reader = new FileReader();
-          reader.onload = (e) => {
-            card.remove();
-            createPhotoCard(e.target.result, defaultCaption || originalName.replace(/\.[^/.]+$/, ''));
-            updateDokEmptyState();
-            if (typeof showToast === 'function') {
-              showToast(`⚠️ Foto disematkan secara lokal (R2 tidak tersedia).`, 'warn');
-            }
-            resolve(null);
-          };
-          reader.readAsDataURL(fileOrBlob);
-        }
-      };
-
-      xhr.onerror = () => {
-        console.warn('XHR network error R2 upload, fallback ke FileReader lokal...');
-        const reader = new FileReader();
-        reader.onload = (e) => {
-          card.remove();
-          createPhotoCard(e.target.result, defaultCaption || originalName.replace(/\.[^/.]+$/, ''));
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        const dataUrl = e && e.target ? e.target.result : '';
+        if (dataUrl) {
+          createPhotoCard(dataUrl, defaultCaption || '');
           updateDokEmptyState();
+          if (typeof showToast === 'function') {
+            showToast('✓ Foto dokumentasi berhasil ditambahkan secara lokal!', 'success');
+          }
+          resolve({ success: true, url: dataUrl, local: true });
+        } else {
           resolve(null);
-        };
-        reader.readAsDataURL(fileOrBlob);
+        }
       };
-
-      xhr.open('POST', '/api/foto/upload');
-      xhr.setRequestHeader('x-user-name', username);
-      xhr.send(formData);
+      reader.onerror = () => resolve(null);
+      reader.readAsDataURL(fileOrBlob);
     });
   };
 
@@ -12737,21 +12622,6 @@ document.addEventListener('DOMContentLoaded', () => {
           else if (card.classList.contains('size-full')) sz = '100%';
 
           let photoUrl = img ? img.src : '';
-          // Jika gambar masih Base64 data URI, upload langsung ke Cloudflare R2 Bucket
-          if (photoUrl && photoUrl.startsWith('data:')) {
-            try {
-              const r2Res = await CloudflareDB.uploadFotoR2(photoUrl, `foto_tmpl_${Date.now()}_${idx + 1}.jpg`);
-              if (r2Res && r2Res.url) {
-                photoUrl = r2Res.url;
-                if (img) {
-                  img.src = r2Res.url;
-                  img.setAttribute('data-r2-key', r2Res.key || '');
-                }
-              }
-            } catch (r2Err) {
-              console.warn('Upload R2 fallback:', r2Err);
-            }
-          }
 
           dokPhotos.push({
             id: `photo-${Date.now()}-${idx}`,
