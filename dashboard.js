@@ -7223,26 +7223,35 @@ document.addEventListener('DOMContentLoaded', () => {
       ? SPPD_KEGIATAN_LIST.filter(k => k.toLowerCase().includes(query))
       : SPPD_KEGIATAN_LIST;
 
-    if (filtered.length === 0) {
-      sppdMaksudDropdownList.innerHTML = `<div class="sppd-combobox-empty">Tidak ada kegiatan yang cocok</div>`;
-    } else {
-      sppdMaksudDropdownList.innerHTML = filtered.map((item) => {
-        const isSelected = sppdInputMaksud && sppdInputMaksud.value === item;
-        return `<div class="sppd-combobox-item ${isSelected ? 'selected' : ''}" data-value="${escapeHtmlHelper(item)}">${escapeHtmlHelper(item)}</div>`;
-      }).join('');
+    const manualOptionHtml = `<div class="sppd-combobox-item" data-manual="true" style="font-weight:700;color:#38bdf8;border-bottom:1px solid rgba(148,163,184,0.2);">✏️ -- Isi Manual --</div>`;
+    const itemsHtml = filtered.length === 0
+      ? `<div class="sppd-combobox-empty">Tidak ada kegiatan yang cocok — ketik manual langsung</div>`
+      : filtered.map((item) => {
+          const isSelected = sppdInputMaksud && sppdInputMaksud.value === item;
+          return `<div class="sppd-combobox-item ${isSelected ? 'selected' : ''}" data-value="${escapeHtmlHelper(item)}">${escapeHtmlHelper(item)}</div>`;
+        }).join('');
 
-      sppdMaksudDropdownList.querySelectorAll('.sppd-combobox-item').forEach(el => {
-        el.addEventListener('click', (e) => {
-          e.stopPropagation();
-          const val = el.getAttribute('data-value');
+    sppdMaksudDropdownList.innerHTML = manualOptionHtml + itemsHtml;
+    sppdMaksudDropdownList.querySelectorAll('.sppd-combobox-item').forEach(el => {
+      el.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (el.getAttribute('data-manual') === 'true') {
           if (sppdInputMaksud) {
-            sppdInputMaksud.value = val;
+            sppdInputMaksud.value = '';
+            sppdInputMaksud.focus();
             syncSppdLptData();
           }
           closeMaksudDropdown();
-        });
+          return;
+        }
+        const val = el.getAttribute('data-value');
+        if (sppdInputMaksud) {
+          sppdInputMaksud.value = val;
+          syncSppdLptData();
+        }
+        closeMaksudDropdown();
       });
-    }
+    });
   };
 
   const openMaksudDropdown = () => {
@@ -8021,9 +8030,9 @@ document.addEventListener('DOMContentLoaded', () => {
     const renderLptDasarDropdown = (query = '') => {
       if (!lptDasarDropdownList) return;
       const q = String(query || '').trim().toLowerCase();
-      const sourceList = (typeof SPPD_MAKSUD_KEGIATAN_LIST !== 'undefined' && Array.isArray(SPPD_MAKSUD_KEGIATAN_LIST))
-        ? SPPD_MAKSUD_KEGIATAN_LIST
-        : (Array.isArray(window.SPPD_MAKSUD_KEGIATAN_LIST) ? window.SPPD_MAKSUD_KEGIATAN_LIST : []);
+      const sourceList = (typeof SPPD_KEGIATAN_LIST !== 'undefined' && Array.isArray(SPPD_KEGIATAN_LIST))
+        ? SPPD_KEGIATAN_LIST
+        : [];
       const filtered = q ? sourceList.filter(item => String(item).toLowerCase().includes(q)) : sourceList;
 
       const manualOptionHtml = `<div class="sppd-combobox-item" data-manual="true" style="font-weight:700;color:#38bdf8;border-bottom:1px solid rgba(148,163,184,0.2);">✏️ -- Isi Manual --</div>`;
