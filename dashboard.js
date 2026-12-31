@@ -2332,6 +2332,21 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
+  // Pengajuan Cuti Full-Width Toggle Form (+ Ajukan Cuti / Tutup Form)
+  const cutiWorkspaceGrid = document.getElementById('cutiWorkspaceGrid');
+  const btnOpenCutiFormToggle = document.getElementById('btnOpenCutiFormToggle');
+  if (cutiWorkspaceGrid && btnOpenCutiFormToggle) {
+    const syncCutiFormBtn = () => {
+      const collapsed = cutiWorkspaceGrid.classList.contains('cuti-form-collapsed');
+      btnOpenCutiFormToggle.textContent = collapsed ? '+ Ajukan Cuti' : '✕ Tutup Form';
+    };
+    btnOpenCutiFormToggle.addEventListener('click', () => {
+      cutiWorkspaceGrid.classList.toggle('cuti-form-collapsed');
+      syncCutiFormBtn();
+    });
+    syncCutiFormBtn();
+  }
+
   // Collapsible SPPD Print Customizer Toggle
   const sppdCustToolbar = document.getElementById('sppdCustomizerToolbar');
   const sppdCustHeader = document.getElementById('sppdCustomizerToggleHeader');

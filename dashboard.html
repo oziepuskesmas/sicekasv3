@@ -74,7 +74,7 @@
       }
     })();
   </script>
-  <link rel="stylesheet" href="dashboard.css?v=130">
+  <link rel="stylesheet" href="dashboard.css?v=131">
 </head>
 <body>
   <!-- Ambient Atmospheric Light Glows -->
@@ -3499,7 +3499,8 @@
                 <option value="2027">2027</option>
                 <option value="2028">2028</option>
               </select>
-              <button type="button" id="btnRefreshCuti" class="cuti-btn-secondary" title="Sinkronkan ulang data cuti dari Cloud D1">🔄 Sinkron</button>
+              <button type="button" id="btnRefreshCuti" class="cuti-btn-secondary" title="Sinkronkan ulang data cuti">🔄 Sinkron</button>
+              <button type="button" id="btnOpenCutiFormToggle" class="cuti-btn-primary cuti-btn-ajukan" title="Buka atau tutup form pengajuan cuti">+ Ajukan Cuti</button>
             </div>
           </div>
 
@@ -3527,10 +3528,10 @@
             </div>
           </div>
 
-          <!-- Workspace 2 Kolom: Form Pengajuan & Daftar / Rekap -->
-          <div class="cuti-workspace-grid">
+          <!-- Workspace 2 Kolom: Form Pengajuan (Collapsible) & Kalender / Daftar / Rekap (Full Width Default) -->
+          <div class="cuti-workspace-grid cuti-form-collapsed" id="cutiWorkspaceGrid">
             <!-- Kolom Kiri: Form Pengajuan -->
-            <div class="cuti-panel-card">
+            <div class="cuti-panel-card cuti-form-panel-card">
               <div class="cuti-panel-header">
                 <h3>📝 Form Pengajuan Cuti Baru</h3>
                 <span class="cuti-pill-badge">Live Validasi Kuota</span>
@@ -5527,6 +5528,6 @@
   </div>
 
   <script src="sppd_assets.js"></script>
-  <script src="dashboard.js?v=141"></script>
+  <script src="dashboard.js?v=142"></script>
 </body>
 </html>

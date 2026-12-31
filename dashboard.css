@@ -19826,3 +19826,58 @@ body.sidebar-hidden .main-content {
 .sidebar.collapsed .sidebar-profile .profile-avatar {
   margin: 0 auto !important;
 }
+
+/* ============================================================================
+   PENGAJUAN CUTI — FULL-WIDTH CLEAN REDESIGN (CALENDAR FIRST, FORM ON DEMAND)
+   ============================================================================ */
+#viewPengajuanCuti .cuti-hero-card {
+  padding: 10px 16px !important;
+  margin-bottom: 10px !important;
+}
+#viewPengajuanCuti .cuti-hero-icon {
+  width: 34px !important;
+  height: 34px !important;
+  font-size: 17px !important;
+}
+#viewPengajuanCuti .cuti-hero-title {
+  font-size: 15.5px !important;
+  margin: 0 !important;
+}
+#viewPengajuanCuti .cuti-hero-subtitle {
+  display: none !important;
+}
+.cuti-btn-ajukan {
+  width: auto !important;
+  padding: 7px 14px !important;
+  font-size: 12px !important;
+  white-space: nowrap;
+}
+#viewPengajuanCuti .cuti-stats-grid {
+  gap: 8px !important;
+  margin-bottom: 10px !important;
+}
+#viewPengajuanCuti .cuti-stat-card {
+  padding: 10px 14px !important;
+}
+#viewPengajuanCuti .cuti-stat-value {
+  font-size: 20px !important;
+  margin: 2px 0 !important;
+}
+#viewPengajuanCuti .cuti-workspace-grid.cuti-form-collapsed {
+  grid-template-columns: 1fr !important;
+}
+#viewPengajuanCuti .cuti-workspace-grid.cuti-form-collapsed .cuti-form-panel-card {
+  display: none !important;
+}
+#viewPengajuanCuti .cuti-cal-legend {
+  gap: 4px !important;
+  margin-bottom: 6px !important;
+}
+#viewPengajuanCuti .cuti-cal-gov-note {
+  padding: 6px 10px !important;
+  font-size: 10.5px !important;
+  margin-bottom: 8px !important;
+}
+#viewPengajuanCuti .cuti-cal-cell {
+  min-height: 76px !important;
+}
