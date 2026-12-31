@@ -2400,7 +2400,7 @@ document.addEventListener('DOMContentLoaded', () => {
       sync();
     };
 
-    ['cutiInputTglMulai', 'cutiInputTglSelesai', 'sppdInputTglBerangkat', 'sppdInputTglKembali'].forEach((id) => {
+    ['cutiInputTglMulai', 'cutiInputTglSelesai', 'sppdInputTglBerangkat', 'sppdInputTglKembali', 'lptInputTanggalLaporan'].forEach((id) => {
       enhanceDateInput(document.getElementById(id));
     });
   })();
