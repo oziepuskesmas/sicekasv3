@@ -20179,37 +20179,37 @@ document.addEventListener('DOMContentLoaded', () => {
       let statusBanner = '';
       if (holidayInfo) {
         statusBanner = holidayInfo.type === 'cuti'
-          ? `<div style="margin-bottom:12px;padding:9px 12px;border-radius:8px;background:rgba(249,115,22,0.16);border:1px solid rgba(249,115,22,0.35);color:#ea580c;font-size:12.5px;text-align:left;">🟠 <strong>Cuti Bersama (Ketentuan Pemerintah):</strong> ${escapeHtmlHelper(holidayInfo.name)} — Bukan cuti tahunan pribadi.</div>`
-          : `<div style="margin-bottom:12px;padding:9px 12px;border-radius:8px;background:rgba(239,68,68,0.14);border:1px solid rgba(239,68,68,0.35);color:#dc2626;font-size:12.5px;text-align:left;">🔴 <strong>Hari Libur Nasional:</strong> ${escapeHtmlHelper(holidayInfo.name)}.</div>`;
+          ? `<div class="cuti-popup-banner is-cuti">🟠 <strong>Cuti Bersama (Pemerintah):</strong> ${escapeHtmlHelper(holidayInfo.name)} — Bukan cuti tahunan pribadi.</div>`
+          : `<div class="cuti-popup-banner is-national">🔴 <strong>Hari Libur Nasional:</strong> ${escapeHtmlHelper(holidayInfo.name)}.</div>`;
       } else if (isSunday) {
-        statusBanner = `<div style="margin-bottom:12px;padding:9px 12px;border-radius:8px;background:rgba(148,163,184,0.18);border:1px solid rgba(148,163,184,0.35);color:#64748b;font-size:12.5px;text-align:left;">⚪ <strong>Hari Libur Mingguan (Minggu)</strong> — Tidak dihitung hari kerja cuti.</div>`;
+        statusBanner = `<div class="cuti-popup-banner is-sunday">⚪ <strong>Hari Libur Mingguan (Minggu)</strong> — Tidak dihitung hari kerja cuti.</div>`;
       } else {
         const count = dayLeaves.annual.length;
         const sisa = Math.max(0, 2 - count);
-        statusBanner = `<div style="margin-bottom:12px;padding:9px 12px;border-radius:8px;background:rgba(56,189,248,0.14);border:1px solid rgba(56,189,248,0.35);color:#0284c7;font-size:12.5px;text-align:left;">📅 <strong>Hari Kerja</strong> • Slot Cuti Tahunan terisi: <strong>${count}/2 pegawai</strong> (${sisa > 0 ? `sisa ${sisa} slot` : 'penuh'}).</div>`;
+        statusBanner = `<div class="cuti-popup-banner is-workday">📅 <strong>Hari Kerja</strong> • Slot: <strong>${count}/2 pegawai</strong> (${sisa > 0 ? `sisa ${sisa} slot` : 'penuh'})</div>`;
       }
 
       const annualList = dayLeaves.annual.map(s => {
         const approved = s.status_acc === 'Disetujui Kepala Puskesmas';
         const badge = approved
-          ? `<span style="display:inline-block;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:600;background:rgba(16,185,129,0.18);color:#059669;">✓ Disetujui</span>`
-          : `<span style="display:inline-block;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:600;background:rgba(148,163,184,0.28);color:#475569;">⏳ Sedang Pengajuan</span>`;
-        return `<li style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:7px 10px;border-radius:8px;background:rgba(148,163,184,0.1);margin-bottom:6px;">
-          <span style="font-size:12.5px;font-weight:600;">${escapeHtmlHelper(s.nama)}</span>
+          ? `<span class="cuti-popup-badge is-approved">✓ Disetujui</span>`
+          : `<span class="cuti-popup-badge is-pending">⏳ Sedang Pengajuan</span>`;
+        return `<li class="cuti-popup-item">
+          <span class="cuti-popup-item-name">${escapeHtmlHelper(s.nama)}</span>
           ${badge}
         </li>`;
       }).join('');
 
-      const sickList = dayLeaves.sick.map(s => `<li style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:7px 10px;border-radius:8px;background:rgba(14,165,233,0.1);margin-bottom:6px;">
-        <span style="font-size:12.5px;font-weight:600;">🩺 ${escapeHtmlHelper(s.nama)}</span>
-        <span style="display:inline-block;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:600;background:rgba(14,165,233,0.18);color:#0284c7;">Cuti Sakit</span>
+      const sickList = dayLeaves.sick.map(s => `<li class="cuti-popup-item is-sick">
+        <span class="cuti-popup-item-name">🩺 ${escapeHtmlHelper(s.nama)}</span>
+        <span class="cuti-popup-badge is-sick">Cuti Sakit</span>
       </li>`).join('');
 
       const itemsHtml = (annualList || sickList)
-        ? `<div style="text-align:left;font-size:11.5px;font-weight:700;opacity:0.75;margin-bottom:6px;text-transform:uppercase;letter-spacing:0.04em;">Daftar Pegawai Cuti</div><ul style="list-style:none;margin:0;padding:0;text-align:left;">${annualList}${sickList}</ul>`
-        : `<div style="padding:12px;border-radius:8px;background:rgba(148,163,184,0.1);font-size:12.5px;color:#64748b;text-align:center;">Belum ada pegawai yang cuti pada tanggal ini.</div>`;
+        ? `<div class="cuti-popup-section-title">Daftar Pegawai Cuti</div><ul class="cuti-popup-list">${annualList}${sickList}</ul>`
+        : `<div class="cuti-popup-empty">Belum ada pegawai yang cuti pada tanggal ini.</div>`;
 
-      const html = `<div style="text-align:left;">${statusBanner}${itemsHtml}</div>`;
+      const html = `<div class="cuti-popup-body">${statusBanner}${itemsHtml}</div>`;
 
       if (typeof Swal !== 'undefined' && Swal.fire) {
         Swal.fire({
@@ -20219,7 +20219,7 @@ document.addEventListener('DOMContentLoaded', () => {
           confirmButtonText: isWorkday ? '+ Ajukan Cuti Tanggal Ini' : 'Tutup',
           cancelButtonText: 'Tutup',
           confirmButtonColor: isWorkday ? '#0ea5e9' : '#475569',
-          width: 460
+          width: 500
         }).then((res) => {
           if (isWorkday && res.isConfirmed) {
             const tStart = document.getElementById('cutiInputTglMulai');
