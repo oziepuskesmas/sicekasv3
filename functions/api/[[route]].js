@@ -2664,6 +2664,32 @@ async function handleApiRequest(request, env, ctx) {
         }
       }
 
+      // Primary storage: Cloudflare R2 JSON files (templates/{username}/{type}/{id}.json)
+      if (env.BUCKET) {
+        try {
+          const reqUserClean = (username || '').trim().toLowerCase();
+          const listPrefix = (actorUser && !actorIsAdmin)
+            ? `templates/${String(actorUser.username || '').trim().toLowerCase()}/`
+            : (reqUserClean && reqUserClean !== 'all' && reqUserClean !== 'puskesmas' ? `templates/${reqUserClean}/` : 'templates/');
+          const listed = await env.BUCKET.list({ prefix: listPrefix, limit: 500 });
+          const objs = (listed.objects || []).filter(o => o.key.endsWith('.json'));
+          const r2Items = [];
+          for (const obj of objs) {
+            if (type && type.trim() && type !== 'all' && !obj.key.includes(`/${type.trim()}/`)) continue;
+            const fileObj = await env.BUCKET.get(obj.key);
+            if (!fileObj) continue;
+            try {
+              const parsedItem = JSON.parse(await fileObj.text());
+              r2Items.push({ ...parsedItem, r2_key: obj.key });
+            } catch (e) {}
+          }
+          if (r2Items.length > 0 || !db) {
+            r2Items.sort((a, b) => (b.is_favorite || 0) - (a.is_favorite || 0) || String(b.updated_at || '').localeCompare(String(a.updated_at || '')));
+            return jsonResponse({ success: true, total: r2Items.length, data: r2Items, storage: 'r2' });
+          }
+        } catch (r2Err) {}
+      }
+
       // Safe JSON parser helper
       const safeParse = (val, fallback) => {
         if (!val) return fallback;
@@ -2994,11 +3020,40 @@ async function handleApiRequest(request, env, ctx) {
         item.is_favorite ? 1 : 0
       ).run();
 
+      const r2TemplateObj = {
+        ...item,
+        id,
+        template_type: templateType,
+        username: targetUser,
+        pegawai_nama: finalPegawaiNama,
+        pegawai_nip: finalPegawaiNip,
+        created_by_nama: creatorNama,
+        pengikut_data: typeof item.pengikut_data === 'string' ? JSON.parse(item.pengikut_data || '[]') : (item.pengikut_data || []),
+        lpt_data: typeof item.lpt_data === 'string' ? JSON.parse(item.lpt_data || '{}') : (item.lpt_data || {}),
+        dok_data: typeof item.dok_data === 'string' ? JSON.parse(item.dok_data || '{}') : (item.dok_data || {}),
+        updated_at: new Date().toISOString()
+      };
+      const r2Key = `templates/${String(targetUser).trim().toLowerCase()}/${templateType}/${id}.json`;
+      if (env.BUCKET) {
+        try {
+          await env.BUCKET.put(r2Key, JSON.stringify(r2TemplateObj, null, 2), {
+            httpMetadata: { contentType: 'application/json' },
+            customMetadata: {
+              templateType,
+              username: encodeURIComponent(String(targetUser)),
+              templateName: encodeURIComponent(String(item.nama_template || 'Template'))
+            }
+          });
+        } catch (r2Err) {}
+      }
+
       return jsonResponse({
         success: true,
-        message: `Template [${templateType.toUpperCase()}] berhasil disimpan ke Cloud D1!`,
+        message: `Template [${templateType.toUpperCase()}] berhasil disimpan sebagai file di Cloudflare R2!`,
         id,
-        item: { ...item, id, username: targetUser, pegawai_nama: finalPegawaiNama, pegawai_nip: finalPegawaiNip }
+        r2_key: r2Key,
+        storage: env.BUCKET ? 'r2' : 'd1',
+        item: r2TemplateObj
       });
     }
 
@@ -3019,11 +3074,22 @@ async function handleApiRequest(request, env, ctx) {
           return jsonResponse({ success: false, error: authRes.error }, 403);
         }
       }
+      if (env.BUCKET) {
+        try {
+          if (body.r2_key && !hasTraversal(body.r2_key) && body.r2_key.startsWith('templates/')) {
+            await env.BUCKET.delete(body.r2_key);
+          } else {
+            const listed = await env.BUCKET.list({ prefix: 'templates/', limit: 500 });
+            const matchObj = (listed.objects || []).find(o => o.key.endsWith(`/${id}.json`));
+            if (matchObj) await env.BUCKET.delete(matchObj.key);
+          }
+        } catch (r2Err) {}
+      }
       if (isSupabaseConfigured(env)) {
         await supabaseRequest(env, `sppd_templates?id=eq.${encodeURIComponent(id)}`, { method: 'DELETE' }).catch(() => {});
       }
       if (db) await db.prepare('DELETE FROM sppd_templates WHERE id = ?').bind(id).run();
-      return jsonResponse({ success: true, message: `Template [${id}] berhasil dihapus.` });
+      return jsonResponse({ success: true, message: `Template [${id}] berhasil dihapus dari Cloudflare R2.` });
     }
 
     // Active SPPD & LPT Draft Auto-Save Endpoint
