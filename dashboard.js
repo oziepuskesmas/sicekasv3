@@ -6998,35 +6998,21 @@ document.addEventListener('DOMContentLoaded', () => {
 
     if (sppdSel) {
       const ownVal = findMatchingOptVal(sppdSel);
-      if (!isAdmin) {
-        if (ownVal) sppdSel.value = ownVal;
-        syncSelectWidget(sppdSel, true);
-      } else {
-        if (!sppdSel.value && ownVal) sppdSel.value = ownVal;
-        syncSelectWidget(sppdSel, false);
-      }
+      if (!sppdSel.value && ownVal) sppdSel.value = ownVal;
+      syncSelectWidget(sppdSel, false);
     }
 
     if (lpt1Sel) {
       const ownLptVal = findMatchingOptVal(lpt1Sel);
-      if (!isAdmin) {
-        if (ownLptVal) {
-          lpt1Sel.value = ownLptVal;
-          lpt1Sel.dataset.userEdited = 'true';
-        }
-        syncSelectWidget(lpt1Sel, true);
-      } else {
-        syncSelectWidget(lpt1Sel, false);
+      if (!lpt1Sel.value && ownLptVal) {
+        lpt1Sel.value = ownLptVal;
+        lpt1Sel.dataset.userEdited = 'true';
       }
+      syncSelectWidget(lpt1Sel, false);
     }
 
     if (hintEl) {
-      if (!isAdmin) {
-        hintEl.style.display = 'flex';
-        hintEl.textContent = `🔒 Terkunci ke akun ${actor.nama || actor.username} — selain Admin tidak dapat mengakses SPPD petugas lain.`;
-      } else {
-        hintEl.style.display = 'none';
-      }
+      hintEl.style.display = 'none';
     }
   };
 
@@ -9017,13 +9003,16 @@ document.addEventListener('DOMContentLoaded', () => {
       if (conflicts.length > 0) {
         const listHtml = conflicts.map(c => {
           const tglLabel = c.tgl_kembali && c.tgl_kembali !== c.tgl_berangkat ? `${c.tgl_berangkat} s/d ${c.tgl_kembali}` : c.tgl_berangkat;
-          return `<li style="margin-top: 4px;"><strong>${escapeHtmlHelper(c.matched_names.join(', '))}</strong> — ${escapeHtmlHelper(c.maksud_kegiatan || 'Kegiatan SPPD')} (${escapeHtmlHelper(tglLabel)}, dibuat oleh <em>${escapeHtmlHelper(c.pembuat_nama || c.pembuat_username || 'Petugas')}</em>)</li>`;
+          const creatorInfo = c.pembuat_username
+            ? `${escapeHtmlHelper(c.pembuat_nama || c.pembuat_username)} (akun: ${escapeHtmlHelper(c.pembuat_username)})`
+            : escapeHtmlHelper(c.pembuat_nama || 'Petugas');
+          return `<li style="margin-top: 4px;"><strong>${escapeHtmlHelper(c.matched_names.join(', '))}</strong> — ${escapeHtmlHelper(c.maksud_kegiatan || 'Kegiatan SPPD')} (${escapeHtmlHelper(tglLabel)}, dibuat oleh <em>${creatorInfo}</em>)</li>`;
         }).join('');
         blocks.push(`
-          <div class="sppd-banner-box sppd-conflict">
+          <div class="sppd-banner-box sppd-used">
             <div class="sppd-banner-title">
-              <span>⛔</span>
-              <span>Bentrok Jadwal SPPD! Nama berikut sudah terpakai pada tanggal ini:</span>
+              <span>⚠️</span>
+              <span>Tanggal / pegawai berikut sudah digunakan (tetap bisa dipakai setelah konfirmasi ke pegawai tersebut):</span>
             </div>
             <ul>${listHtml}</ul>
           </div>
@@ -9061,13 +9050,16 @@ document.addEventListener('DOMContentLoaded', () => {
       if (conflicts.length === 0 && dateRecords.length > 0) {
         const usedHtml = dateRecords.map(r => {
           const people = (Array.isArray(r.orang_list) ? r.orang_list : []).join(', ') || r.pegawai_nama;
-          return `<li style="margin-top: 3px;"><strong>${escapeHtmlHelper(people)}</strong> — ${escapeHtmlHelper(r.maksud_kegiatan || 'SPPD')} <em>(Pembuat: ${escapeHtmlHelper(r.pembuat_nama || r.pembuat_username || 'Petugas')})</em></li>`;
+          const creatorInfo = r.pembuat_username
+            ? `${escapeHtmlHelper(r.pembuat_nama || r.pembuat_username)} (akun: ${escapeHtmlHelper(r.pembuat_username)})`
+            : escapeHtmlHelper(r.pembuat_nama || 'Petugas');
+          return `<li style="margin-top: 3px;"><strong>${escapeHtmlHelper(people)}</strong> — ${escapeHtmlHelper(r.maksud_kegiatan || 'SPPD')} <em>(Pembuat: ${creatorInfo})</em></li>`;
         }).join('');
         blocks.push(`
           <div class="sppd-banner-box sppd-used">
             <div class="sppd-banner-title">
-              <span>⚠️</span>
-              <span>Tanggal ini sudah dipakai oleh pegawai berikut (tidak bisa dipilih lagi di tanggal ini):</span>
+              <span>ℹ️</span>
+              <span>Tanggal ini juga digunakan oleh pegawai berikut (tetap bisa dipakai dengan konfirmasi):</span>
             </div>
             <ul>${usedHtml}</ul>
           </div>
@@ -9382,15 +9374,35 @@ document.addEventListener('DOMContentLoaded', () => {
       }
 
       const check = await window.checkSppdDateAndPeopleUsage(true);
+      let allowConflictSave = false;
       if (check.hasConflict) {
-        const c = check.conflicts[0];
-        const msg = `Nama berikut sudah memiliki SPPD pada tanggal ${tglBerangkat}: ${c.matched_names.join(', ')} (${c.maksud_kegiatan || 'Kegiatan SPPD'}, dibuat oleh ${c.pembuat_nama || 'Petugas'}).`;
+        const conflictLines = check.conflicts.map(c => {
+          const creatorInfo = c.pembuat_username
+            ? `${escapeHtmlHelper(c.pembuat_nama || c.pembuat_username)} (akun: ${escapeHtmlHelper(c.pembuat_username)})`
+            : escapeHtmlHelper(c.pembuat_nama || 'Petugas');
+          const tglLabel = c.tgl_kembali && c.tgl_kembali !== c.tgl_berangkat ? `${c.tgl_berangkat} s/d ${c.tgl_kembali}` : c.tgl_berangkat;
+          return `<li style="margin-top:4px;text-align:left;"><strong>${escapeHtmlHelper(c.matched_names.join(', '))}</strong> — ${escapeHtmlHelper(c.maksud_kegiatan || 'Kegiatan SPPD')} (${escapeHtmlHelper(tglLabel)})<br><span style="font-size:12px;color:#94a3b8;">Dibuat oleh: <strong>${creatorInfo}</strong></span></li>`;
+        }).join('');
+        let proceedConflict = false;
         if (typeof Swal !== 'undefined') {
-          Swal.fire({ icon: 'error', title: 'Tanggal & Nama Sudah Terpakai', text: msg, background: '#0f172a', color: '#ffffff' });
+          const cf = await Swal.fire({
+            icon: 'warning',
+            title: 'Konfirmasi Penggunaan Pegawai & Tanggal',
+            html: `<div style="font-size:13px;line-height:1.5;text-align:left;">Pegawai berikut sudah digunakan pada tanggal SPPD yang sama:<ul style="margin:8px 0 10px 18px;padding:0;">${conflictLines}</ul>Apakah Anda sudah konfirmasi dengan pegawai yang bersangkutan dan tetap ingin menyimpan SPPD ini?</div>`,
+            showCancelButton: true,
+            confirmButtonText: 'Sudah Konfirmasi, Tetap Simpan',
+            cancelButtonText: 'Batal & Periksa',
+            confirmButtonColor: '#f59e0b',
+            background: '#0f172a',
+            color: '#ffffff'
+          });
+          proceedConflict = Boolean(cf && cf.isConfirmed);
         } else {
-          showToast ? showToast(msg, 'error') : alert(msg);
+          const plainMsg = check.conflicts.map(c => `${c.matched_names.join(', ')} (${c.maksud_kegiatan || 'SPPD'}, dibuat oleh ${c.pembuat_nama || 'Petugas'} / akun: ${c.pembuat_username || '-'})`).join('; ');
+          proceedConflict = confirm(`Pegawai berikut sudah digunakan di tanggal ${tglBerangkat}: ${plainMsg}. Tetap simpan setelah konfirmasi?`);
         }
-        return;
+        if (!proceedConflict) return;
+        allowConflictSave = true;
       }
       if (check.hasLeaveConflict && check.leaveConflicts.length > 0) {
         const leaveSummary = check.leaveConflicts
@@ -9442,7 +9454,8 @@ document.addEventListener('DOMContentLoaded', () => {
           pengikut_data: pengikutData,
           hasil_kegiatan: document.getElementById('lptInputProses')?.value || '',
           kendala_masalah: document.getElementById('lptInputMasalah')?.value || '',
-          saran_tindak_lanjut: document.getElementById('lptInputKesimpulan')?.value || ''
+          saran_tindak_lanjut: document.getElementById('lptInputKesimpulan')?.value || '',
+          allow_conflict: allowConflictSave
         });
 
         if (!res || !res.success) {

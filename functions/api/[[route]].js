@@ -2111,6 +2111,7 @@ async function handleApiRequest(request, env, ctx) {
             tgl_berangkat: rec.tgl_berangkat,
             tgl_kembali: rec.tgl_kembali,
             maksud_kegiatan: rec.maksud_kegiatan,
+            pembuat_username: rec.pembuat_username || '',
             pembuat_nama: rec.pembuat_nama,
             matched_names: matchedNames
           });
@@ -2234,13 +2235,28 @@ async function handleApiRequest(request, env, ctx) {
         pegawai_nip: item.petugas_nip,
         pengikut_data: pengikutJson
       });
-      if (conflicts.length > 0) {
+      if (conflicts.length > 0 && !item.allow_conflict) {
         const first = conflicts[0];
+        const creatorLabel = first.pembuat_username ? `${first.pembuat_nama} (akun: ${first.pembuat_username})` : first.pembuat_nama;
         return jsonResponse({
           success: false,
-          error: `Tanggal ${first.tgl_berangkat} sudah digunakan oleh ${first.matched_names.join(', ')} untuk kegiatan "${first.maksud_kegiatan}" (dibuat oleh ${first.pembuat_nama}).`,
+          error: `Tanggal ${first.tgl_berangkat} sudah digunakan oleh ${first.matched_names.join(', ')} untuk kegiatan "${first.maksud_kegiatan}" (dibuat oleh ${creatorLabel}).`,
           conflicts
         }, 409);
+      }
+      if (conflicts.length > 0 && item.allow_conflict) {
+        try {
+          const first = conflicts[0];
+          await db.prepare(
+            'INSERT INTO audit_logs (user_nip, user_nama, category, action, details) VALUES (?, ?, ?, ?, ?)'
+          ).bind(
+            (authRes.user && authRes.user.nip) || item.petugas_nip || '',
+            (authRes.user && authRes.user.nama) || item.petugas_nama || 'Petugas',
+            'SPPD',
+            'SPPD_CONFLICT_OVERRIDE',
+            `Simpan SPPD dengan konfirmasi bentrok pada ${first.tgl_berangkat} (${first.matched_names.join(', ')}) — sebelumnya dibuat oleh ${first.pembuat_nama} (${first.pembuat_username || '-'})`
+          ).run();
+        } catch (e) {}
       }
 
       // Check 30 records limit per user for SPPD & LPT archives
@@ -2627,11 +2643,12 @@ async function handleApiRequest(request, env, ctx) {
           pegawai_nip: finalPegawaiNip,
           pengikut_data: pengikutJson
         });
-        if (conflicts.length > 0) {
+        if (conflicts.length > 0 && !item.allow_conflict) {
           const first = conflicts[0];
+          const creatorLabel = first.pembuat_username ? `${first.pembuat_nama} (akun: ${first.pembuat_username})` : first.pembuat_nama;
           return jsonResponse({
             success: false,
-            error: `Tanggal ${first.tgl_berangkat} sudah digunakan oleh ${first.matched_names.join(', ')} untuk kegiatan "${first.maksud_kegiatan}" (dibuat oleh ${first.pembuat_nama}).`,
+            error: `Tanggal ${first.tgl_berangkat} sudah digunakan oleh ${first.matched_names.join(', ')} untuk kegiatan "${first.maksud_kegiatan}" (dibuat oleh ${creatorLabel}).`,
             conflicts
           }, 409);
         }
