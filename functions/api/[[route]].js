@@ -584,6 +584,10 @@ async function handleApiRequest(request, env, ctx) {
         return jsonResponse({ success: false, error: 'Akun Super Admin Utama dilindungi dan tidak dapat dihapus!' }, 403);
       }
 
+      if (isSupabaseConfigured(env)) {
+        const filter = id ? `id=eq.${encodeURIComponent(id)}` : (nip ? `nip=eq.${encodeURIComponent(nip)}` : `username=eq.${encodeURIComponent(username)}`);
+        await supabaseRequest(env, `users?${filter}`, { method: 'DELETE' }).catch(() => {});
+      }
       if (id) {
         await db.prepare('DELETE FROM users WHERE id = ?').bind(id).run();
       } else if (nip) {
@@ -640,6 +644,10 @@ async function handleApiRequest(request, env, ctx) {
         return jsonResponse({ success: false, error: 'NIP atau ID pegawai wajib diisi!' }, 400);
       }
 
+      if (isSupabaseConfigured(env)) {
+        const filter = id ? `id=eq.${encodeURIComponent(id)}` : `nip=eq.${encodeURIComponent(nip)}`;
+        await supabaseRequest(env, `users?${filter}`, { method: 'PATCH', body: { password_hash: 'bankot2026', updated_at: new Date().toISOString() } }).catch(() => {});
+      }
       if (id) {
         await db.prepare('UPDATE users SET password_hash = "bankot2026", updated_at = CURRENT_TIMESTAMP WHERE id = ?').bind(id).run();
       } else {
@@ -678,6 +686,10 @@ async function handleApiRequest(request, env, ctx) {
       }
 
       const newHash = await hashPasswordPBKDF2(newPassword);
+      if (isSupabaseConfigured(env)) {
+        const filter = user.username ? `username=eq.${encodeURIComponent(user.username)}` : `nip=eq.${encodeURIComponent(user.nip)}`;
+        await supabaseRequest(env, `users?${filter}`, { method: 'PATCH', body: { password_hash: newHash, updated_at: new Date().toISOString() } }).catch(() => {});
+      }
       await db.prepare(
         'UPDATE users SET password_hash = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?'
       ).bind(newHash, user.id).run();
