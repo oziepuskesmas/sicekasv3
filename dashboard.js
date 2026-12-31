@@ -2332,19 +2332,33 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
-  // Pengajuan Cuti Full-Width Toggle Form (+ Ajukan Cuti / Tutup Form)
+  // Pengajuan Cuti Modal Popup Form (+ Ajukan Cuti / Tutup / Backdrop / Escape)
   const cutiWorkspaceGrid = document.getElementById('cutiWorkspaceGrid');
   const btnOpenCutiFormToggle = document.getElementById('btnOpenCutiFormToggle');
   if (cutiWorkspaceGrid && btnOpenCutiFormToggle) {
-    const syncCutiFormBtn = () => {
-      const collapsed = cutiWorkspaceGrid.classList.contains('cuti-form-collapsed');
-      btnOpenCutiFormToggle.textContent = collapsed ? '+ Ajukan Cuti' : '✕ Tutup Form';
+    let backdrop = document.getElementById('cutiFormBackdrop');
+    if (!backdrop) {
+      backdrop = document.createElement('div');
+      backdrop.id = 'cutiFormBackdrop';
+      backdrop.className = 'cuti-form-backdrop';
+      document.body.appendChild(backdrop);
+    }
+    const setCutiModalOpen = (open) => {
+      cutiWorkspaceGrid.classList.toggle('cuti-form-collapsed', !open);
+      backdrop.classList.toggle('is-open', open);
+      btnOpenCutiFormToggle.textContent = open ? '✕ Tutup Form' : '+ Ajukan Cuti';
     };
     btnOpenCutiFormToggle.addEventListener('click', () => {
-      cutiWorkspaceGrid.classList.toggle('cuti-form-collapsed');
-      syncCutiFormBtn();
+      const isClosed = cutiWorkspaceGrid.classList.contains('cuti-form-collapsed');
+      setCutiModalOpen(isClosed);
     });
-    syncCutiFormBtn();
+    backdrop.addEventListener('click', () => setCutiModalOpen(false));
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && !cutiWorkspaceGrid.classList.contains('cuti-form-collapsed')) {
+        setCutiModalOpen(false);
+      }
+    });
+    setCutiModalOpen(false);
   }
 
   // Collapsible SPPD Print Customizer Toggle
