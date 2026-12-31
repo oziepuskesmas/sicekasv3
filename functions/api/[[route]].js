@@ -139,13 +139,13 @@ async function handleApiRequest(request, env, ctx) {
     });
   }
 
-  // Database Binding check
+  // Database Binding check (supports Supabase-only or D1 fallback)
   const db = env.DB;
-  if (!db) {
+  if (!db && !isSupabaseConfigured(env)) {
     return jsonResponse({
       success: false,
-      error: 'Cloudflare D1 Database binding [DB] tidak ditemukan pada environment ini.',
-      edge_engine: 'Cloudflare Pages Functions'
+      error: 'Database binding (Supabase maupun Cloudflare D1) tidak ditemukan pada environment ini.',
+      edge_engine: 'Cloudflare Workers'
     }, 503);
   }
 
@@ -858,6 +858,33 @@ async function handleApiRequest(request, env, ctx) {
         `).run();
       } catch (tblErr) {}
 
+      if (isSupabaseConfigured(env)) {
+        try {
+          await supabaseRequest(env, 'jadwal_kegiatan?on_conflict=id', {
+            method: 'POST',
+            headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
+            body: {
+              id,
+              tanggal,
+              bulan,
+              tahun,
+              nama_kegiatan: item.nama_kegiatan || item.kegiatan || item.namaKegiatan || '',
+              keterangan: item.keterangan || item.uraian || '',
+              lokasi: item.lokasi || '',
+              petugas_nip: item.petugas_nip || item.nip || '',
+              petugas_nama: item.petugas_nama || item.nama || item.namaUser || '',
+              petugas_jabatan: item.petugas_jabatan || item.jabatan || '',
+              rekan_kolaborasi: collabJson,
+              status: item.status || 'Disetujui',
+              updated_at: new Date().toISOString()
+            }
+          });
+          if (!db) return jsonResponse({ success: true, message: 'Jadwal kegiatan berhasil disimpan ke Supabase!', id });
+        } catch (sbErr) {
+          if (!db) return jsonResponse({ success: false, error: sbErr.message }, 500);
+        }
+      }
+
       await db.prepare(`
         INSERT INTO jadwal_kegiatan (id, tanggal, bulan, tahun, nama_kegiatan, keterangan, lokasi, petugas_nip, petugas_nama, petugas_jabatan, rekan_kolaborasi, status, updated_at)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
@@ -910,8 +937,11 @@ async function handleApiRequest(request, env, ctx) {
         deletedRow = await db.prepare('SELECT * FROM jadwal_kegiatan WHERE id = ?').bind(id).first();
       } catch(e) {}
 
+      if (isSupabaseConfigured(env)) {
+        await supabaseRequest(env, `jadwal_kegiatan?id=eq.${encodeURIComponent(id)}`, { method: 'DELETE' }).catch(() => {});
+      }
       // Delete the main jadwal
-      await db.prepare('DELETE FROM jadwal_kegiatan WHERE id = ?').bind(id).run();
+      if (db) await db.prepare('DELETE FROM jadwal_kegiatan WHERE id = ?').bind(id).run();
 
       let cascadeDeletedJadwal = 0;
       let cascadeDeletedCollab = 0;
@@ -1787,8 +1817,11 @@ async function handleApiRequest(request, env, ctx) {
         }
       } catch (e) {}
 
-      await db.prepare('DELETE FROM poa_bulanan WHERE id = ?').bind(id).run();
-      return jsonResponse({ success: true, message: `Data POA [${id}] berhasil dihapus dari Cloudflare D1 Database.` });
+      if (isSupabaseConfigured(env)) {
+        await supabaseRequest(env, `poa_bulanan?id=eq.${encodeURIComponent(id)}`, { method: 'DELETE' }).catch(() => {});
+      }
+      if (db) await db.prepare('DELETE FROM poa_bulanan WHERE id = ?').bind(id).run();
+      return jsonResponse({ success: true, message: `Data POA [${id}] berhasil dihapus.` });
     }
 
     // ------------------------------------------------------------------------
