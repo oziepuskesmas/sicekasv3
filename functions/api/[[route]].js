@@ -1915,6 +1915,19 @@ async function handleApiRequest(request, env, ctx) {
           }
         }
 
+        if (isSupabaseConfigured(env)) {
+          try {
+            const allRows = await supabaseRequest(env, 'tppol_jaspel?select=*&order=updated_at.desc');
+            let filtered = Array.isArray(allRows) ? allRows : [];
+            if (bulan && tahun) {
+              filtered = filtered.filter(r => Number(r.bulan) === parseInt(bulan, 10) && Number(r.tahun) === parseInt(tahun, 10));
+            }
+            if (nip) filtered = filtered.filter(r => r.petugas_nip === nip);
+            if (nama) filtered = filtered.filter(r => String(r.petugas_nama || '').toLowerCase().includes(nama.toLowerCase()));
+            return jsonResponse({ success: true, total: filtered.length, data: filtered, db_engine: 'supabase' });
+          } catch (sbErr) {}
+        }
+
         let query = 'SELECT * FROM tppol_jaspel WHERE 1=1';
         const params = [];
 
@@ -3006,7 +3019,10 @@ async function handleApiRequest(request, env, ctx) {
           return jsonResponse({ success: false, error: authRes.error }, 403);
         }
       }
-      await db.prepare('DELETE FROM sppd_templates WHERE id = ?').bind(id).run();
+      if (isSupabaseConfigured(env)) {
+        await supabaseRequest(env, `sppd_templates?id=eq.${encodeURIComponent(id)}`, { method: 'DELETE' }).catch(() => {});
+      }
+      if (db) await db.prepare('DELETE FROM sppd_templates WHERE id = ?').bind(id).run();
       return jsonResponse({ success: true, message: `Template [${id}] berhasil dihapus.` });
     }
 
