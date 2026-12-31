@@ -4416,6 +4416,34 @@ async function handleApiRequest(request, env, ctx) {
       if (!authUser || !isSuperAdminRole(authUser)) {
         return jsonResponse({ success: false, error: 'Akses Ditolak: Hanya Super Admin yang diizinkan mengekspor database.' }, 403);
       }
+      if (isSupabaseConfigured(env)) {
+        try {
+          const [users, jadwal, poa, tppol, sppd, cuti, templates] = await Promise.all([
+            supabaseRequest(env, 'users?select=id,no_urut,username,nip,nip_full,nama,jabatan,golongan,role,avatar,is_active,created_at,updated_at'),
+            supabaseRequest(env, 'jadwal_kegiatan?select=*'),
+            supabaseRequest(env, 'poa_bulanan?select=*'),
+            supabaseRequest(env, 'tppol_jaspel?select=*'),
+            supabaseRequest(env, 'sppd_lpt?select=*'),
+            supabaseRequest(env, 'pengajuan_cuti?select=*'),
+            supabaseRequest(env, 'sppd_templates?select=*')
+          ]);
+          return jsonResponse({
+            success: true,
+            app: 'SICEKAS v3.0',
+            database_engine: 'supabase',
+            exported_at: new Date().toISOString(),
+            tables: {
+              users,
+              jadwal_kegiatan: jadwal,
+              poa_bulanan: poa,
+              tppol_jaspel: tppol,
+              sppd_lpt: sppd,
+              pengajuan_cuti: cuti,
+              sppd_templates: templates
+            }
+          });
+        } catch (sbErr) {}
+      }
       const [users, jadwal, poa, tppol, sppd] = await Promise.all([
         db.prepare('SELECT id, no_urut, username, nip, nip_full, nama, jabatan, golongan, role, avatar, is_active, created_at, updated_at FROM users').all(),
         db.prepare('SELECT * FROM jadwal_kegiatan').all(),
