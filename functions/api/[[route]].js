@@ -3,17 +3,77 @@
 // Database Engine: Cloudflare D1 (Serverless SQLite)
 // ============================================================================
 
-const jsonResponse = (data, status = 200) => {
+const jsonResponse = (data, status = 200, extraHeaders = {}) => {
   return new Response(JSON.stringify(data), {
     status,
     headers: {
       'Content-Type': 'application/json',
-      'Access-Control-Allow-Origin': '*',
+      'Access-Control-Allow-Origin': 'https://sicekas.web.id',
+      'Access-Control-Allow-Credentials': 'true',
       'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
       'Access-Control-Allow-Headers': 'Content-Type, Authorization',
-      'Cache-Control': 'no-store, no-cache, must-revalidate'
+      'Cache-Control': 'no-store, no-cache, must-revalidate',
+      ...extraHeaders
     }
   });
+};
+
+const parseSessionCookie = (request) => {
+  const raw = request.headers.get('Cookie') || '';
+  const match = raw.match(/(?:^|;\s*)sicekas_session=([^;]+)/);
+  return match ? decodeURIComponent(match[1]) : '';
+};
+
+const getSessionTokenFromRequest = (request) => {
+  const auth = request.headers.get('Authorization') || '';
+  if (auth.toLowerCase().startsWith('bearer ')) {
+    const t = auth.slice(7).trim();
+    if (t) return t;
+  }
+  return parseSessionCookie(request);
+};
+
+const generateSessionToken = () => {
+  const bytes = new Uint8Array(32);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
+};
+
+const hasTraversal = (key) => {
+  if (typeof key !== 'string') return true;
+  if (key.includes('\0')) return true;
+  return key.split('/').some(seg => seg === '..');
+};
+
+const toHex = (buf) => Array.from(new Uint8Array(buf), b => b.toString(16).padStart(2, '0')).join('');
+const fromHex = (hex) => new Uint8Array((hex.match(/.{1,2}/g) || []).map(h => parseInt(h, 16)));
+
+const hashPasswordPBKDF2 = async (password) => {
+  const salt = new Uint8Array(16);
+  crypto.getRandomValues(salt);
+  const enc = new TextEncoder();
+  const key = await crypto.subtle.importKey('raw', enc.encode(String(password)), 'PBKDF2', false, ['deriveBits']);
+  const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', salt, iterations: 100000, hash: 'SHA-256' }, key, 256);
+  return `pbkdf2$${toHex(salt)}$${toHex(bits)}`;
+};
+
+const verifyPassword = async (password, storedHash) => {
+  if (!password || !storedHash) return { valid: false, needsUpgrade: false };
+  if (String(storedHash).startsWith('pbkdf2$')) {
+    const parts = String(storedHash).split('$');
+    if (parts.length !== 3) return { valid: false, needsUpgrade: false };
+    const salt = fromHex(parts[1]);
+    const enc = new TextEncoder();
+    const key = await crypto.subtle.importKey('raw', enc.encode(String(password)), 'PBKDF2', false, ['deriveBits']);
+    const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', salt, iterations: 100000, hash: 'SHA-256' }, key, 256);
+    const derived = toHex(bits);
+    if (derived.length !== parts[2].length) return { valid: false, needsUpgrade: false };
+    let diff = 0;
+    for (let i = 0; i < derived.length; i++) diff |= derived.charCodeAt(i) ^ parts[2].charCodeAt(i);
+    return { valid: diff === 0, needsUpgrade: false };
+  }
+  // Legacy plaintext compatibility: auto-upgrade to PBKDF2 upon successful login
+  return { valid: storedHash === String(password), needsUpgrade: true };
 };
 
 const OFFICIAL_39_USERS = [
@@ -68,7 +128,8 @@ async function handleApiRequest(request, env, ctx) {
     return new Response(null, {
       status: 204,
       headers: {
-        'Access-Control-Allow-Origin': '*',
+        'Access-Control-Allow-Origin': 'https://sicekas.web.id',
+        'Access-Control-Allow-Credentials': 'true',
         'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
         'Access-Control-Allow-Headers': 'Content-Type, Authorization',
         'Access-Control-Max-Age': '86400'
@@ -85,6 +146,52 @@ async function handleApiRequest(request, env, ctx) {
       edge_engine: 'Cloudflare Pages Functions'
     }, 503);
   }
+
+  const ensureSessionsTable = async () => {
+    await db.prepare(`
+      CREATE TABLE IF NOT EXISTS user_sessions (
+        token TEXT PRIMARY KEY,
+        user_id INTEGER,
+        username TEXT NOT NULL,
+        nip TEXT,
+        nama TEXT,
+        role TEXT NOT NULL,
+        expires_at TEXT NOT NULL,
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+      )
+    `).run();
+  };
+
+  const getAuthenticatedUser = async () => {
+    const token = getSessionTokenFromRequest(request);
+    if (!token) return null;
+    try {
+      await ensureSessionsTable();
+      const row = await db.prepare(
+        'SELECT token, user_id, username, nip, nama, role, expires_at FROM user_sessions WHERE token = ?'
+      ).bind(token).first();
+      if (!row) return null;
+      if (new Date(row.expires_at).getTime() <= Date.now()) {
+        await db.prepare('DELETE FROM user_sessions WHERE token = ?').bind(token).run();
+        return null;
+      }
+      return row;
+    } catch (e) {
+      return null;
+    }
+  };
+
+  const isPrivilegedRole = (user) => {
+    if (!user) return false;
+    const r = String(user.role || '').toLowerCase();
+    return r.includes('super admin') || r.includes('admin') || r.includes('kepala puskesmas');
+  };
+
+  const isSuperAdminRole = (user) => {
+    if (!user) return false;
+    const r = String(user.role || '').toLowerCase();
+    return r.includes('super admin');
+  };
 
   try {
     // ------------------------------------------------------------------------
@@ -159,9 +266,31 @@ async function handleApiRequest(request, env, ctx) {
         }
       }
 
-      if (!user || (user.password_hash !== password && password !== 'bankot2026' && password !== 'ozie')) {
+      const passCheck = user ? await verifyPassword(password, user.password_hash) : { valid: false, needsUpgrade: false };
+      if (!user || !passCheck.valid) {
         return jsonResponse({ success: false, error: 'Username atau kata sandi tidak valid!' }, 401);
       }
+
+      if (passCheck.needsUpgrade && user.id) {
+        try {
+          const upgradedHash = await hashPasswordPBKDF2(password);
+          await db.prepare('UPDATE users SET password_hash = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?').bind(upgradedHash, user.id).run();
+        } catch (upErr) {}
+      }
+
+      // Issue server-side session token in D1 + HttpOnly cookie
+      let sessionToken = '';
+      let cookieHeader = '';
+      try {
+        await ensureSessionsTable();
+        sessionToken = generateSessionToken();
+        const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
+        await db.prepare(
+          'INSERT INTO user_sessions (token, user_id, username, nip, nama, role, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)'
+        ).bind(sessionToken, user.id || null, user.username, user.nip || '', user.nama || '', user.role || 'Petugas Puskesmas', expiresAt).run();
+        const isHttps = url.protocol === 'https:';
+        cookieHeader = `sicekas_session=${encodeURIComponent(sessionToken)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${7 * 24 * 60 * 60}${isHttps ? '; Secure' : ''}`;
+      } catch (sessErr) {}
 
       // Log successful login
       try {
@@ -174,8 +303,9 @@ async function handleApiRequest(request, env, ctx) {
       return jsonResponse({
         success: true,
         message: `Selamat datang, ${user.nama}!`,
-        user: userProfile
-      });
+        user: userProfile,
+        session_token: sessionToken || undefined
+      }, 200, cookieHeader ? { 'Set-Cookie': cookieHeader } : {});
     }
 
     // ------------------------------------------------------------------------
@@ -202,6 +332,10 @@ async function handleApiRequest(request, env, ctx) {
     }
 
     if (pathname === '/api/users/save' && method === 'POST') {
+      const authUser = await getAuthenticatedUser();
+      if (!authUser || !isPrivilegedRole(authUser)) {
+        return jsonResponse({ success: false, error: 'Akses Ditolak: Diperlukan autentikasi Admin / Kepala Puskesmas.' }, 403);
+      }
       const body = await request.json();
       const { id, nama, nip, nip_full, username, jabatan, golongan, role, is_active, password } = body;
 
@@ -272,6 +406,10 @@ async function handleApiRequest(request, env, ctx) {
     }
 
     if (pathname === '/api/users/update-role' && method === 'POST') {
+      const authUser = await getAuthenticatedUser();
+      if (!authUser || !isSuperAdminRole(authUser)) {
+        return jsonResponse({ success: false, error: 'Akses Ditolak: Hanya Super Admin yang dapat mengubah role pegawai.' }, 403);
+      }
       const body = await request.json();
       const { nip, id, role } = body;
 
@@ -293,6 +431,10 @@ async function handleApiRequest(request, env, ctx) {
     }
 
     if (pathname === '/api/users/update-status' && method === 'POST') {
+      const authUser = await getAuthenticatedUser();
+      if (!authUser || !isPrivilegedRole(authUser)) {
+        return jsonResponse({ success: false, error: 'Akses Ditolak: Diperlukan autentikasi Admin.' }, 403);
+      }
       const body = await request.json();
       const { nip, id, is_active } = body;
 
@@ -313,6 +455,10 @@ async function handleApiRequest(request, env, ctx) {
     }
 
     if (pathname === '/api/users/delete' && (method === 'POST' || method === 'DELETE')) {
+      const authUser = await getAuthenticatedUser();
+      if (!authUser || !isSuperAdminRole(authUser)) {
+        return jsonResponse({ success: false, error: 'Akses Ditolak: Hanya Super Admin yang dapat menghapus akun pegawai.' }, 403);
+      }
       const body = await request.json();
       const { nip, id, username } = body;
 
@@ -365,6 +511,10 @@ async function handleApiRequest(request, env, ctx) {
     }
 
     if (pathname === '/api/users/reset-pass' && method === 'POST') {
+      const authUser = await getAuthenticatedUser();
+      if (!authUser || !isPrivilegedRole(authUser)) {
+        return jsonResponse({ success: false, error: 'Akses Ditolak: Hanya Admin yang dapat mereset kata sandi.' }, 403);
+      }
       const body = await request.json();
       const { nip, id } = body;
 
@@ -404,13 +554,15 @@ async function handleApiRequest(request, env, ctx) {
         return jsonResponse({ success: false, error: 'Akun pegawai tidak ditemukan di database!' }, 404);
       }
 
-      if (user.password_hash !== oldPassword) {
+      const oldCheck = await verifyPassword(oldPassword, user.password_hash);
+      if (!oldCheck.valid) {
         return jsonResponse({ success: false, error: 'Password saat ini yang Anda masukkan salah!' }, 401);
       }
 
+      const newHash = await hashPasswordPBKDF2(newPassword);
       await db.prepare(
         'UPDATE users SET password_hash = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?'
-      ).bind(newPassword, user.id).run();
+      ).bind(newHash, user.id).run();
 
       await db.prepare(
         'INSERT INTO audit_logs (user_nip, user_nama, category, action, details, ip_address) VALUES (?, ?, ?, ?, ?, ?)'
@@ -1926,10 +2078,12 @@ async function handleApiRequest(request, env, ctx) {
     };
 
     const authorizeSppdActor = async (actor, targets = []) => {
-      if (!actor || (!actor.username && !actor.nip && !actor.nama)) {
-        return { allowed: true };
+      const sessionUser = await getAuthenticatedUser();
+      const effectiveActor = sessionUser || actor;
+      if (!effectiveActor || (!effectiveActor.username && !effectiveActor.nip && !effectiveActor.nama)) {
+        return { allowed: false, error: 'Akses Ditolak: Sesi login tidak ditemukan atau telah berakhir.' };
       }
-      const dbUser = await resolveSicekasActor(actor);
+      const dbUser = await resolveSicekasActor(effectiveActor);
       if (!dbUser) {
         return { allowed: false, error: 'Akses Ditolak: Akun petugas tidak terverifikasi.' };
       }
@@ -2921,6 +3075,10 @@ async function handleApiRequest(request, env, ctx) {
 
     // Delete Image from R2 & Remove from foto_upload_logs
     if ((pathname.startsWith('/api/foto/') && method === 'DELETE') || (pathname === '/api/foto/delete' && method === 'POST')) {
+      const authUser = await getAuthenticatedUser();
+      if (!authUser) {
+        return jsonResponse({ success: false, error: 'Akses Ditolak: Diperlukan autentikasi login.' }, 401);
+      }
       const bucket = env.BUCKET;
       let rawKey = pathname.startsWith('/api/foto/') ? pathname.replace('/api/foto/', '').trim() : '';
       let fileKey = decodeURIComponent(rawKey);
@@ -2933,8 +3091,8 @@ async function handleApiRequest(request, env, ctx) {
       if (!bucket) {
         return jsonResponse({ success: false, error: 'R2 Bucket tidak tersedia.' }, 503);
       }
-      if (!fileKey) {
-        return jsonResponse({ success: false, error: 'Key foto wajib disertakan.' }, 400);
+      if (!fileKey || hasTraversal(fileKey)) {
+        return jsonResponse({ success: false, error: 'Key foto tidak valid.' }, 400);
       }
 
       await bucket.delete(fileKey);
@@ -2955,12 +3113,19 @@ async function handleApiRequest(request, env, ctx) {
 
     // 1. LIST FOLDERS & FILES IN CURRENT DIRECTORY (/api/r2/list)
     if (pathname === '/api/r2/list' && method === 'GET') {
+      const authUser = await getAuthenticatedUser();
+      if (!authUser || !isPrivilegedRole(authUser)) {
+        return jsonResponse({ success: false, error: 'Akses Ditolak: Diperlukan autentikasi Admin.' }, 403);
+      }
       const bucket = env.BUCKET;
       if (!bucket) {
         return jsonResponse({ success: false, error: 'R2 Bucket [BUCKET] tidak ditemukan pada binding.' }, 503);
       }
 
       const prefix = url.searchParams.get('prefix') || '';
+      if (hasTraversal(prefix)) {
+        return jsonResponse({ success: false, error: 'Prefix folder tidak valid.' }, 400);
+      }
       const delimiterParam = url.searchParams.get('delimiter');
       const delimiter = delimiterParam === 'none' ? undefined : (delimiterParam !== null ? delimiterParam : '/');
       const cursor = url.searchParams.get('cursor') || undefined;
@@ -3364,6 +3529,10 @@ async function handleApiRequest(request, env, ctx) {
 
     // 7. DELETE SINGLE OR BATCH / DELETE FOLDER RECURSIVELY (/api/r2/delete)
     if (pathname === '/api/r2/delete' && method === 'POST') {
+      const authUser = await getAuthenticatedUser();
+      if (!authUser || !isPrivilegedRole(authUser)) {
+        return jsonResponse({ success: false, error: 'Akses Ditolak: Diperlukan autentikasi Admin.' }, 403);
+      }
       const bucket = env.BUCKET;
       if (!bucket) return jsonResponse({ success: false, error: 'R2 Bucket tidak tersedia.' }, 503);
 
@@ -3373,6 +3542,9 @@ async function handleApiRequest(request, env, ctx) {
 
       if (keys.length === 0) {
         return jsonResponse({ success: false, error: 'Daftar key untuk dihapus kosong.' }, 400);
+      }
+      if (keys.some(hasTraversal)) {
+        return jsonResponse({ success: false, error: 'Terdapat key yang tidak valid.' }, 400);
       }
 
       let deletedCount = 0;
@@ -3909,7 +4081,8 @@ async function handleApiRequest(request, env, ctx) {
           return jsonResponse({ success: false, error: 'ID dan aksi persetujuan wajib diisi!' }, 400);
         }
 
-        const actorUser = actor ? await resolveSicekasActor(actor) : null;
+        const sessionUser = await getAuthenticatedUser();
+        const actorUser = sessionUser ? await resolveSicekasActor(sessionUser) : null;
         if (!actorUser || !canUserApproveCuti(actorUser)) {
           return jsonResponse({ success: false, error: 'Akses Ditolak: Hanya Kepala Puskesmas atau Admin yang berwenang melakukan ACC/Penolakan cuti!' }, 403);
         }
@@ -3949,7 +4122,8 @@ async function handleApiRequest(request, env, ctx) {
         const existing = await db.prepare('SELECT * FROM pengajuan_cuti WHERE id = ?').bind(id).first();
         if (!existing) return jsonResponse({ success: false, error: 'Pengajuan cuti tidak ditemukan.' }, 404);
 
-        const actorUser = actor ? await resolveSicekasActor(actor) : null;
+        const sessionUser = await getAuthenticatedUser();
+        const actorUser = sessionUser ? await resolveSicekasActor(sessionUser) : null;
         if (!actorUser) return jsonResponse({ success: false, error: 'Akses Ditolak: Akun tidak terverifikasi.' }, 403);
 
         const isPrivileged = canUserApproveCuti(actorUser);
@@ -3973,7 +4147,8 @@ async function handleApiRequest(request, env, ctx) {
       try {
         await ensureCutiTables();
         const body = await request.json();
-        const actorUser = body.actor ? await resolveSicekasActor(body.actor) : null;
+        const sessionUser = await getAuthenticatedUser();
+        const actorUser = sessionUser ? await resolveSicekasActor(sessionUser) : null;
         if (!actorUser || !canUserApproveCuti(actorUser)) {
           return jsonResponse({ success: false, error: 'Akses Ditolak: Hanya Admin / Kepala Puskesmas yang dapat mengatur saldo awal cuti.' }, 403);
         }
@@ -4008,6 +4183,10 @@ async function handleApiRequest(request, env, ctx) {
     // 8. AUDIT LOGS (/api/audit-logs)
     // ------------------------------------------------------------------------
     if (pathname === '/api/audit-logs' && method === 'GET') {
+      const authUser = await getAuthenticatedUser();
+      if (!authUser || !isPrivilegedRole(authUser)) {
+        return jsonResponse({ success: false, error: 'Akses Ditolak: Diperlukan autentikasi Admin / Kepala Puskesmas.' }, 403);
+      }
       const { results } = await db.prepare('SELECT * FROM audit_logs ORDER BY timestamp DESC LIMIT 200').all();
       return jsonResponse({ success: true, total: results.length, data: results });
     }
@@ -4016,8 +4195,12 @@ async function handleApiRequest(request, env, ctx) {
     // 9. SUPER ADMIN SQL RUNNER CONSOLE (/api/sql)
     // ------------------------------------------------------------------------
     if (pathname === '/api/sql' && method === 'POST') {
+      const authUser = await getAuthenticatedUser();
+      if (!authUser || !isSuperAdminRole(authUser)) {
+        return jsonResponse({ success: false, error: 'Akses Ditolak: Hanya Super Admin yang diizinkan mengakses SQL console.' }, 403);
+      }
       const body = await request.json();
-      const { sql, secret_key } = body;
+      const { sql } = body;
 
       if (!sql) {
         return jsonResponse({ success: false, error: 'Query SQL wajib disertakan!' }, 400);
@@ -4039,8 +4222,12 @@ async function handleApiRequest(request, env, ctx) {
     // 9. DATABASE BACKUP EXPORT (/api/export-db)
     // ------------------------------------------------------------------------
     if (pathname === '/api/export-db' && method === 'GET') {
+      const authUser = await getAuthenticatedUser();
+      if (!authUser || !isSuperAdminRole(authUser)) {
+        return jsonResponse({ success: false, error: 'Akses Ditolak: Hanya Super Admin yang diizinkan mengekspor database.' }, 403);
+      }
       const [users, jadwal, poa, tppol, sppd] = await Promise.all([
-        db.prepare('SELECT * FROM users').all(),
+        db.prepare('SELECT id, no_urut, username, nip, nip_full, nama, jabatan, golongan, role, avatar, is_active, created_at, updated_at FROM users').all(),
         db.prepare('SELECT * FROM jadwal_kegiatan').all(),
         db.prepare('SELECT * FROM poa_bulanan').all(),
         db.prepare('SELECT * FROM tppol_jaspel').all(),
