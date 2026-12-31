@@ -691,6 +691,34 @@ async function handleApiRequest(request, env, ctx) {
       const bulan = url.searchParams.get('bulan');
       const tahun = url.searchParams.get('tahun');
 
+      if (isSupabaseConfigured(env)) {
+        try {
+          const allRows = await supabaseRequest(env, 'jadwal_kegiatan?select=*&order=tanggal.asc');
+          let filtered = (Array.isArray(allRows) ? allRows : []).filter(r => !String(r.id || '').startsWith('poa-'));
+          if (bulan && tahun) {
+            const mNum = parseInt(bulan, 10);
+            const yNum = parseInt(tahun, 10);
+            const prefix = `${yNum}-${String(mNum).padStart(2, '0')}-`;
+            filtered = filtered.filter(r => (Number(r.bulan) === mNum && Number(r.tahun) === yNum) || String(r.tanggal || '').startsWith(prefix));
+          }
+          const parsed = filtered.map(r => {
+            let b = r.bulan, y = r.tahun;
+            if (r.tanggal && typeof r.tanggal === 'string' && r.tanggal.includes('-')) {
+              const p = r.tanggal.split('-');
+              y = parseInt(p[0], 10) || y;
+              b = parseInt(p[1], 10) || b;
+            }
+            return {
+              ...r,
+              bulan: b,
+              tahun: y,
+              rekan_kolaborasi: typeof r.rekan_kolaborasi === 'string' ? JSON.parse(r.rekan_kolaborasi || '[]') : (r.rekan_kolaborasi || [])
+            };
+          });
+          return jsonResponse({ success: true, total: parsed.length, data: parsed, db_engine: 'supabase' });
+        } catch (sbErr) {}
+      }
+
       // Auto-migration: Ensure table exists
       try {
         await db.prepare(`
@@ -1257,6 +1285,22 @@ async function handleApiRequest(request, env, ctx) {
       const tahun = url.searchParams.get('tahun');
       const nip = (url.searchParams.get('nip') || '').trim();
       const nama = (url.searchParams.get('nama') || url.searchParams.get('petugas') || '').trim();
+
+      if (isSupabaseConfigured(env)) {
+        try {
+          const allRows = await supabaseRequest(env, 'poa_bulanan?select=*&order=tanggal.asc');
+          let filtered = Array.isArray(allRows) ? allRows : [];
+          if (bulan && tahun) {
+            const mNum = parseInt(bulan, 10);
+            const yNum = parseInt(tahun, 10);
+            const prefix = `${yNum}-${String(mNum).padStart(2, '0')}-`;
+            filtered = filtered.filter(r => (Number(r.bulan) === mNum && Number(r.tahun) === yNum) || String(r.tanggal || '').startsWith(prefix));
+          }
+          if (nip) filtered = filtered.filter(r => String(r.petugas_nip || '') === nip);
+          if (nama) filtered = filtered.filter(r => String(r.petugas_nama || '').toLowerCase().includes(nama.toLowerCase()));
+          return jsonResponse({ success: true, total: filtered.length, data: filtered, db_engine: 'supabase' });
+        } catch (sbErr) {}
+      }
 
       // Auto-migration: Ensure table poa_bulanan exists with tanggal column
       try {
