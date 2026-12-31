@@ -8008,6 +8008,82 @@ document.addEventListener('DOMContentLoaded', () => {
       lptInputDasar.dataset.userEdited = 'true';
       if (lptValDasar) lptValDasar.textContent = lptInputDasar.value;
     });
+
+    // Combobox Dropdown untuk 1. Dasar Pelaksanaan Tugas (sama dengan Maksud Kegiatan SPPD + Isi Manual)
+    const lptDasarDropdownList = document.getElementById('lptDasarDropdownList');
+    const lptDasarToggleBtn = document.getElementById('lptDasarToggleBtn');
+    const lptDasarCombobox = document.getElementById('lptDasarCombobox');
+
+    const closeLptDasarDropdown = () => {
+      if (lptDasarDropdownList) lptDasarDropdownList.classList.remove('active');
+    };
+
+    const renderLptDasarDropdown = (query = '') => {
+      if (!lptDasarDropdownList) return;
+      const q = String(query || '').trim().toLowerCase();
+      const sourceList = (typeof SPPD_MAKSUD_KEGIATAN_LIST !== 'undefined' && Array.isArray(SPPD_MAKSUD_KEGIATAN_LIST))
+        ? SPPD_MAKSUD_KEGIATAN_LIST
+        : (Array.isArray(window.SPPD_MAKSUD_KEGIATAN_LIST) ? window.SPPD_MAKSUD_KEGIATAN_LIST : []);
+      const filtered = q ? sourceList.filter(item => String(item).toLowerCase().includes(q)) : sourceList;
+
+      const manualOptionHtml = `<div class="sppd-combobox-item" data-manual="true" style="font-weight:700;color:#38bdf8;border-bottom:1px solid rgba(148,163,184,0.2);">✏️ -- Isi Manual --</div>`;
+      const itemsHtml = filtered.length === 0
+        ? `<div class="sppd-combobox-empty">Tidak ada kegiatan yang cocok — ketik manual langsung</div>`
+        : filtered.map((item) => {
+            const isSelected = lptInputDasar.value === item;
+            return `<div class="sppd-combobox-item ${isSelected ? 'selected' : ''}" data-value="${escapeHtmlHelper(item)}">${escapeHtmlHelper(item)}</div>`;
+          }).join('');
+
+      lptDasarDropdownList.innerHTML = manualOptionHtml + itemsHtml;
+      lptDasarDropdownList.querySelectorAll('.sppd-combobox-item').forEach(el => {
+        el.addEventListener('click', (e) => {
+          e.stopPropagation();
+          if (el.getAttribute('data-manual') === 'true') {
+            lptInputDasar.value = '';
+            lptInputDasar.dataset.userEdited = 'true';
+            if (lptValDasar) lptValDasar.textContent = '';
+            lptInputDasar.focus();
+            closeLptDasarDropdown();
+            return;
+          }
+          const val = el.getAttribute('data-value') || '';
+          lptInputDasar.value = val;
+          lptInputDasar.dataset.userEdited = 'true';
+          if (lptValDasar) lptValDasar.textContent = val;
+          closeLptDasarDropdown();
+        });
+      });
+    };
+
+    const openLptDasarDropdown = () => {
+      if (!lptDasarDropdownList) return;
+      renderLptDasarDropdown(lptInputDasar.value);
+      lptDasarDropdownList.classList.add('active');
+    };
+
+    lptInputDasar.addEventListener('focus', openLptDasarDropdown);
+    lptInputDasar.addEventListener('input', (e) => {
+      renderLptDasarDropdown(e.target.value);
+      if (lptDasarDropdownList) lptDasarDropdownList.classList.add('active');
+    });
+
+    if (lptDasarToggleBtn) {
+      lptDasarToggleBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (lptDasarDropdownList && lptDasarDropdownList.classList.contains('active')) {
+          closeLptDasarDropdown();
+        } else {
+          openLptDasarDropdown();
+          lptInputDasar.focus();
+        }
+      });
+    }
+
+    document.addEventListener('click', (e) => {
+      if (lptDasarCombobox && !lptDasarCombobox.contains(e.target)) {
+        closeLptDasarDropdown();
+      }
+    });
   }
   if (lptInputTujuanPerjalanan) {
     lptInputTujuanPerjalanan.addEventListener('input', () => {

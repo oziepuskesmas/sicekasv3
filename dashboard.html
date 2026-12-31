@@ -2740,9 +2740,19 @@
                     <span>2. Dasar &amp; Tujuan Laporan (LPT)</span>
                   </div>
 
-                  <div class="sppd-field">
+                  <div class="sppd-field" style="position: relative;">
                     <label for="lptInputDasar">1. Dasar Pelaksanaan Tugas</label>
-                    <input type="text" id="lptInputDasar" class="sppd-input-styled" placeholder="Contoh: Surat Perintah Tugas (SPT) Nomor: ..." value="">
+                    <div class="sppd-searchable-combobox" id="lptDasarCombobox">
+                      <div class="sppd-combobox-input-wrap">
+                        <input type="text" id="lptInputDasar" class="sppd-input-styled sppd-combobox-input"
+                               placeholder="Pilih dari daftar kegiatan atau ketik manual..."
+                               value="" autocomplete="off">
+                        <button type="button" class="sppd-combobox-arrow-btn" id="lptDasarToggleBtn" title="Buka Daftar Kegiatan">
+                          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg>
+                        </button>
+                      </div>
+                      <div class="sppd-combobox-dropdown" id="lptDasarDropdownList"></div>
+                    </div>
                   </div>
 
                   <div class="sppd-field" style="margin-top: 10px;">
@@ -5528,6 +5538,6 @@
   </div>
 
   <script src="sppd_assets.js"></script>
-  <script src="dashboard.js?v=152"></script>
+  <script src="dashboard.js?v=153"></script>
 </body>
 </html>
