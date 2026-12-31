@@ -308,6 +308,20 @@ async function handleApiRequest(request, env, ctx) {
       }, 200, cookieHeader ? { 'Set-Cookie': cookieHeader } : {});
     }
 
+    // 2b. AUTH LOGOUT (/api/auth/logout)
+    if (pathname === '/api/auth/logout' && method === 'POST') {
+      const token = getSessionTokenFromRequest(request);
+      if (token) {
+        try {
+          await ensureSessionsTable();
+          await db.prepare('DELETE FROM user_sessions WHERE token = ?').bind(token).run();
+        } catch (e) {}
+      }
+      const isHttps = url.protocol === 'https:';
+      const clearCookie = `sicekas_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${isHttps ? '; Secure' : ''}`;
+      return jsonResponse({ success: true, message: 'Berhasil keluar dari sesi.' }, 200, { 'Set-Cookie': clearCookie });
+    }
+
     // ------------------------------------------------------------------------
     // ------------------------------------------------------------------------
     // 3. USERS MANAGEMENT (/api/users, /api/users/save, /api/users/update-role, /api/users/update-status, /api/users/delete, /api/users/reset-pass)

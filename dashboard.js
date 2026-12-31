@@ -2323,16 +2323,19 @@ document.addEventListener('DOMContentLoaded', () => {
           cancelButtonText: 'Batal',
           reverseButtons: true,
           customClass: { popup: 'sicekas-swal-modal', confirmButton: 'btn-swal-danger', cancelButton: 'btn-swal-cancel' }
-        }).then((res) => {
+        }).then(async (res) => {
           if (res.isConfirmed) {
+            try { await fetch('/api/auth/logout', { method: 'POST', credentials: 'include' }); } catch (err) {}
             localStorage.removeItem('SICEKAS_CURRENT_USER');
             window.location.replace('index.html');
           }
         });
       } else {
         if (confirm('Apakah Anda yakin ingin keluar?')) {
-          localStorage.removeItem('SICEKAS_CURRENT_USER');
-          window.location.replace('index.html');
+          fetch('/api/auth/logout', { method: 'POST', credentials: 'include' }).catch(() => {}).finally(() => {
+            localStorage.removeItem('SICEKAS_CURRENT_USER');
+            window.location.replace('index.html');
+          });
         }
       }
     });
@@ -3338,11 +3341,12 @@ document.addEventListener('DOMContentLoaded', () => {
       // Cell Top (Holiday badge / Today badge + Date Number)
       let badgeHtml = '';
       if (isToday) {
-        badgeHtml = '<span class="today-indicator">HARI INI</span>';
-      } else if (isNationalHoliday) {
-        badgeHtml = `<span class="holiday-pill national" title="${holidayInfo.name}">🔴 ${holidayInfo.name}</span>`;
+        badgeHtml += '<span class="today-indicator">HARI INI</span>';
+      }
+      if (isNationalHoliday) {
+        badgeHtml += `<span class="holiday-pill national" title="${holidayInfo.name}">🔴 ${holidayInfo.name}</span>`;
       } else if (isCutiBersama) {
-        badgeHtml = `<span class="holiday-pill cuti" title="${holidayInfo.name}">🟠 ${holidayInfo.name}</span>`;
+        badgeHtml += `<span class="holiday-pill cuti" title="${holidayInfo.name}">🟠 ${holidayInfo.name}</span>`;
       }
 
       const cellTop = `
