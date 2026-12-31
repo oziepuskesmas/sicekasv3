@@ -16898,6 +16898,10 @@ body.theme-light .cuti-btn-secondary:hover {
   background: #e2e8f0;
   color: #0f172a;
 }
+body.theme-light .cuti-cal-cell:hover:not(.empty) {
+  background: #f0f9ff;
+  border-color: #38bdf8;
+}
 body.theme-light .cuti-cal-cell.is-selected {
   background: #e0f2fe;
   border-color: #0284c7;
@@ -16926,11 +16930,17 @@ body.theme-light #cutiCalendarMonthHolidays > div:first-child {
 body.theme-light #cutiDailySlotsSummary {
   color: #475569 !important;
 }
+body.theme-light .cuti-legend-chip.annual-pending,
 body.theme-light .cuti-legend-chip.pending,
 body.theme-light .cuti-cal-legend-chip.pending {
   background: #e2e8f0;
   color: #334155;
   border-color: #94a3b8;
+}
+.cuti-legend-chip.annual-pending {
+  background: rgba(148, 163, 184, 0.22);
+  color: #e2e8f0;
+  border-color: rgba(148, 163, 184, 0.45);
 }
 body.theme-light .cuti-legend-chip.sunday,
 body.theme-light .cuti-cal-legend-chip.sunday {
