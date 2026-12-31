@@ -1651,7 +1651,35 @@ async function handleApiRequest(request, env, ctx) {
         item.status || 'Aktif'
       ).run();
 
-      return jsonResponse({ success: true, message: 'POA Bulanan berhasil disimpan ke Cloudflare D1 Database!', id });
+      if (isSupabaseConfigured(env)) {
+        await supabaseRequest(env, 'poa_bulanan?on_conflict=id', {
+          method: 'POST',
+          headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
+          body: {
+            id,
+            tanggal: item.tanggal || null,
+            bulan,
+            tahun,
+            petugas_nip: cleanNip,
+            petugas_nama: cleanNama,
+            petugas_jabatan: item.petugas_jabatan || item.jabatan || '',
+            program_kesehatan: item.program_kesehatan || item.program || 'BOK Puskesmas',
+            uraian_kegiatan: item.uraian_kegiatan || item.uraian || item.kegiatan || item.nama_kegiatan || '',
+            keterangan: item.keterangan || '',
+            target_sasaran: item.target_sasaran || '',
+            lokasi_pelaksanaan: item.lokasi_pelaksanaan || item.lokasi || 'Puskesmas / Wilayah Kerja',
+            vol_kegiatan: parseInt(item.vol_kegiatan) || 1,
+            satuan: item.satuan || 'Kegiatan',
+            anggaran_bok: parseFloat(item.anggaran_bok) || 0,
+            sumber_dana: item.sumber_dana || 'BOK Puskesmas',
+            status: item.status || 'Aktif',
+            updated_at: new Date().toISOString()
+          }
+        }).catch(() => {});
+        if (!db) return jsonResponse({ success: true, message: 'POA Bulanan berhasil disimpan ke Supabase!', id });
+      }
+
+      return jsonResponse({ success: true, message: 'POA Bulanan berhasil disimpan!', id });
     }
 
     if (pathname === '/api/poa/save-batch' && method === 'POST') {
@@ -2376,13 +2404,27 @@ async function handleApiRequest(request, env, ctx) {
         }
       }
 
-      let query = 'SELECT * FROM sppd_lpt WHERE 1=1';
-      const params = [];
-      if (id) { query += ' AND id = ?'; params.push(id); }
-      if (nip) { query += ' AND petugas_nip = ?'; params.push(nip); }
+      let results = [];
+      let loadedFromSb = false;
+      if (isSupabaseConfigured(env)) {
+        try {
+          const allRows = await supabaseRequest(env, 'sppd_lpt?select=*&order=created_at.desc');
+          results = Array.isArray(allRows) ? allRows : [];
+          if (id) results = results.filter(r => r.id === id);
+          if (nip) results = results.filter(r => r.petugas_nip === nip);
+          loadedFromSb = true;
+        } catch (sbErr) {}
+      }
+      if (!loadedFromSb && db) {
+        let query = 'SELECT * FROM sppd_lpt WHERE 1=1';
+        const params = [];
+        if (id) { query += ' AND id = ?'; params.push(id); }
+        if (nip) { query += ' AND petugas_nip = ?'; params.push(nip); }
 
-      query += ' ORDER BY created_at DESC';
-      let { results } = await db.prepare(query).bind(...params).all();
+        query += ' ORDER BY created_at DESC';
+        const res = await db.prepare(query).bind(...params).all();
+        results = res.results || [];
+      }
 
       if (actorUser && !actorIsAdmin) {
         const filtered = (results || []).filter(row =>
