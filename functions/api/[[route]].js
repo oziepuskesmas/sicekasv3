@@ -205,6 +205,12 @@ async function handleApiRequest(request, env, ctx) {
     return r.includes('super admin') || r.includes('admin') || r.includes('kepala puskesmas');
   };
 
+  const isAdminOnlyRole = (user) => {
+    if (!user) return false;
+    const r = String(user.role || '').toLowerCase();
+    return r.includes('super admin') || r.includes('admin');
+  };
+
   const isSuperAdminRole = (user) => {
     if (!user) return false;
     const r = String(user.role || '').toLowerCase();
@@ -442,8 +448,8 @@ async function handleApiRequest(request, env, ctx) {
 
     if (pathname === '/api/users/save' && method === 'POST') {
       const authUser = await getAuthenticatedUser();
-      if (!authUser || !isPrivilegedRole(authUser)) {
-        return jsonResponse({ success: false, error: 'Akses Ditolak: Diperlukan autentikasi Admin / Kepala Puskesmas.' }, 403);
+      if (!authUser || !isAdminOnlyRole(authUser)) {
+        return jsonResponse({ success: false, error: 'Akses Ditolak: Diperlukan autentikasi Admin.' }, 403);
       }
       const body = await request.json();
       const { id, nama, nip, nip_full, username, jabatan, golongan, role, is_active, password } = body;
@@ -545,7 +551,7 @@ async function handleApiRequest(request, env, ctx) {
 
     if (pathname === '/api/users/update-status' && method === 'POST') {
       const authUser = await getAuthenticatedUser();
-      if (!authUser || !isPrivilegedRole(authUser)) {
+      if (!authUser || !isAdminOnlyRole(authUser)) {
         return jsonResponse({ success: false, error: 'Akses Ditolak: Diperlukan autentikasi Admin.' }, 403);
       }
       const body = await request.json();
@@ -637,7 +643,7 @@ async function handleApiRequest(request, env, ctx) {
 
     if (pathname === '/api/users/reset-pass' && method === 'POST') {
       const authUser = await getAuthenticatedUser();
-      if (!authUser || !isPrivilegedRole(authUser)) {
+      if (!authUser || !isAdminOnlyRole(authUser)) {
         return jsonResponse({ success: false, error: 'Akses Ditolak: Hanya Admin yang dapat mereset kata sandi.' }, 403);
       }
       const body = await request.json();
@@ -1295,7 +1301,7 @@ async function handleApiRequest(request, env, ctx) {
     // Cleanup: Deduplicate collab requests - keep only the newest per (from_nama, to_nama, tanggal, no_kegiatan) and reset to pending
     if (pathname === '/api/collab/cleanup' && method === 'POST') {
       const authUser = await getAuthenticatedUser();
-      if (!authUser || !isPrivilegedRole(authUser)) {
+      if (!authUser || !isAdminOnlyRole(authUser)) {
         return jsonResponse({ success: false, error: 'Akses Ditolak: Hanya Admin yang dapat menjalankan cleanup kolaborasi.' }, 403);
       }
       // 1. Get all collab requests
@@ -3980,7 +3986,7 @@ async function handleApiRequest(request, env, ctx) {
     // 7. DELETE SINGLE OR BATCH / DELETE FOLDER RECURSIVELY (/api/r2/delete)
     if (pathname === '/api/r2/delete' && method === 'POST') {
       const authUser = await getAuthenticatedUser();
-      if (!authUser || !isPrivilegedRole(authUser)) {
+      if (!authUser || !isAdminOnlyRole(authUser)) {
         return jsonResponse({ success: false, error: 'Akses Ditolak: Diperlukan autentikasi Admin.' }, 403);
       }
       const bucket = env.BUCKET;
@@ -4184,10 +4190,9 @@ async function handleApiRequest(request, env, ctx) {
 
     const canUserApproveCuti = (dbUser) => {
       if (!dbUser) return false;
-      if (isSicekasAdminUser(dbUser)) return true;
       const roleLower = String(dbUser.role || '').toLowerCase();
       const uname = String(dbUser.username || '').toLowerCase().trim();
-      return roleLower.includes('kepala puskesmas') || uname === 'rina';
+      return roleLower.includes('super admin') || roleLower.includes('kepala puskesmas') || uname === 'ozie' || uname === 'rina';
     };
 
     const expandWorkingCutiDates = (startStr, endStr) => {
