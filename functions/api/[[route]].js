@@ -167,6 +167,22 @@ async function handleApiRequest(request, env, ctx) {
   const getAuthenticatedUser = async () => {
     const token = getSessionTokenFromRequest(request);
     if (!token) return null;
+    if (isSupabaseConfigured(env)) {
+      try {
+        const rows = await supabaseRequest(
+          env,
+          `user_sessions?token=eq.${encodeURIComponent(token)}&select=token,user_id,username,nip,nama,role,expires_at&limit=1`
+        );
+        const row = Array.isArray(rows) ? rows[0] : null;
+        if (row) {
+          if (new Date(row.expires_at).getTime() <= Date.now()) {
+            await supabaseRequest(env, `user_sessions?token=eq.${encodeURIComponent(token)}`, { method: 'DELETE' }).catch(() => {});
+            return null;
+          }
+          return row;
+        }
+      } catch (sbErr) {}
+    }
     try {
       await ensureSessionsTable();
       const row = await db.prepare(
@@ -390,6 +406,19 @@ async function handleApiRequest(request, env, ctx) {
     // 3. USERS MANAGEMENT (/api/users, /api/users/save, /api/users/update-role, /api/users/update-status, /api/users/delete, /api/users/reset-pass)
     // ------------------------------------------------------------------------
     if (pathname === '/api/users' && method === 'GET') {
+      if (isSupabaseConfigured(env)) {
+        try {
+          const rows = await supabaseRequest(
+            env,
+            'users?select=id,no_urut,username,nip,nip_full,nama,jabatan,golongan,role,avatar,is_active,updated_at&order=no_urut.asc,id.asc'
+          );
+          if (Array.isArray(rows) && rows.length > 0) {
+            return jsonResponse({ success: true, total: rows.length, users: rows, db_engine: 'supabase' });
+          }
+        } catch (sbErr) {
+          console.warn('Supabase GET /api/users error:', sbErr.message);
+        }
+      }
       let { results } = await db.prepare('SELECT id, no_urut, username, nip, nip_full, nama, jabatan, golongan, role, avatar, is_active, updated_at FROM users ORDER BY no_urut ASC, id ASC').all();
       
       // Auto seed official accounts if table is completely empty
@@ -4339,6 +4368,14 @@ async function handleApiRequest(request, env, ctx) {
       const authUser = await getAuthenticatedUser();
       if (!authUser || !isPrivilegedRole(authUser)) {
         return jsonResponse({ success: false, error: 'Akses Ditolak: Diperlukan autentikasi Admin / Kepala Puskesmas.' }, 403);
+      }
+      if (isSupabaseConfigured(env)) {
+        try {
+          const rows = await supabaseRequest(env, 'audit_logs?select=*&order=timestamp.desc&limit=200');
+          if (Array.isArray(rows)) {
+            return jsonResponse({ success: true, total: rows.length, data: rows, db_engine: 'supabase' });
+          }
+        } catch (sbErr) {}
       }
       const { results } = await db.prepare('SELECT * FROM audit_logs ORDER BY timestamp DESC LIMIT 200').all();
       return jsonResponse({ success: true, total: results.length, data: results });
