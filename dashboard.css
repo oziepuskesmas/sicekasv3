@@ -16870,6 +16870,74 @@ body.theme-light .cuti-popup-empty {
   background: #f1f5f9;
   color: #475569;
 }
+
+/* Global Light-Mode Fixes for Pengajuan Cuti */
+body.theme-light .cuti-stat-sub {
+  color: #475569 !important;
+}
+body.theme-light .cuti-tab-btn {
+  background: #f1f5f9;
+  border-color: #cbd5e1;
+  color: #334155;
+}
+body.theme-light .cuti-tab-btn:hover {
+  background: #e2e8f0;
+  color: #0f172a;
+}
+body.theme-light .cuti-tab-btn.active {
+  background: #e0f2fe;
+  border-color: #38bdf8;
+  color: #0369a1;
+}
+body.theme-light .cuti-btn-secondary {
+  background: #f1f5f9;
+  border-color: #cbd5e1;
+  color: #1e293b;
+}
+body.theme-light .cuti-btn-secondary:hover {
+  background: #e2e8f0;
+  color: #0f172a;
+}
+body.theme-light .cuti-cal-cell.is-selected {
+  background: #e0f2fe;
+  border-color: #0284c7;
+  box-shadow: 0 0 0 2px rgba(2, 132, 199, 0.35);
+}
+body.theme-light .cuti-cal-slot-tag {
+  background: #f1f5f9;
+  color: #475569;
+}
+body.theme-light .cuti-cal-slot-tag.half {
+  background: #fef3c7;
+  color: #92400e;
+}
+body.theme-light .cuti-cal-slot-tag.full {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+body.theme-light .cuti-rekap-notice {
+  background: #e0f2fe;
+  border-color: #7dd3fc;
+  color: #0c4a6e;
+}
+body.theme-light #cutiCalendarMonthHolidays > div:first-child {
+  color: #0f172a !important;
+}
+body.theme-light #cutiDailySlotsSummary {
+  color: #475569 !important;
+}
+body.theme-light .cuti-legend-chip.pending,
+body.theme-light .cuti-cal-legend-chip.pending {
+  background: #e2e8f0;
+  color: #334155;
+  border-color: #94a3b8;
+}
+body.theme-light .cuti-legend-chip.sunday,
+body.theme-light .cuti-cal-legend-chip.sunday {
+  background: #f1f5f9;
+  color: #334155;
+  border-color: #cbd5e1;
+}
 body.theme-light .cuti-cal-pill.req-approved {
   background: #d1fae5;
   color: #065f46;
