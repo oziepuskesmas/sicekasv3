@@ -523,6 +523,10 @@ async function handleApiRequest(request, env, ctx) {
         return jsonResponse({ success: false, error: 'NIP/ID dan role wajib diisi!' }, 400);
       }
 
+      if (isSupabaseConfigured(env)) {
+        const filter = id ? `id=eq.${encodeURIComponent(id)}` : `nip=eq.${encodeURIComponent(nip)}`;
+        await supabaseRequest(env, `users?${filter}`, { method: 'PATCH', body: { role, updated_at: new Date().toISOString() } }).catch(() => {});
+      }
       if (id) {
         await db.prepare('UPDATE users SET role = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?').bind(role, id).run();
       } else {
@@ -546,6 +550,10 @@ async function handleApiRequest(request, env, ctx) {
 
       const activeVal = (is_active === 1 || is_active === true || is_active === '1') ? 1 : 0;
 
+      if (isSupabaseConfigured(env)) {
+        const filter = id ? `id=eq.${encodeURIComponent(id)}` : `nip=eq.${encodeURIComponent(nip)}`;
+        await supabaseRequest(env, `users?${filter}`, { method: 'PATCH', body: { is_active: activeVal, updated_at: new Date().toISOString() } }).catch(() => {});
+      }
       if (id) {
         await db.prepare('UPDATE users SET is_active = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?').bind(activeVal, id).run();
       } else {
