@@ -16593,9 +16593,9 @@ body.theme-light .cuti-rekap-table th {
   color: #cbd5e1;
 }
 .cuti-cal-pill.req-pending {
-  background: rgba(245, 158, 11, 0.18);
-  color: #fde68a;
-  border-left: 2px solid #f59e0b;
+  background: rgba(148, 163, 184, 0.22);
+  color: #e2e8f0;
+  border-left: 2.5px solid #94a3b8;
 }
 .cuti-cal-pill.req-approved {
   background: rgba(16, 185, 129, 0.18);
@@ -16719,8 +16719,9 @@ body.theme-light .cuti-cal-pill.holiday-sunday {
   color: #64748b;
 }
 body.theme-light .cuti-cal-pill.req-pending {
-  background: #fef3c7;
-  color: #92400e;
+  background: #e2e8f0;
+  color: #334155;
+  border-left: 2.5px solid #64748b;
 }
 body.theme-light .cuti-cal-pill.req-approved {
   background: #d1fae5;

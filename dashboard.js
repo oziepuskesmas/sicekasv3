@@ -19664,11 +19664,9 @@ document.addEventListener('DOMContentLoaded', () => {
       const tabCalendar = document.getElementById('tabBtnCutiCalendar');
       const tabList = document.getElementById('tabBtnCutiList');
       const tabRekap = document.getElementById('tabBtnCutiRekap');
-      const tabConfirm = document.getElementById('tabBtnCutiConfirm');
       if (tabCalendar) tabCalendar.addEventListener('click', () => this.switchTab('calendar'));
       if (tabList) tabList.addEventListener('click', () => this.switchTab('list'));
       if (tabRekap) tabRekap.addEventListener('click', () => this.switchTab('rekap'));
-      if (tabConfirm) tabConfirm.addEventListener('click', () => this.switchTab('confirm'));
 
       const calPrev = document.getElementById('btnCutiCalPrev');
       const calNext = document.getElementById('btnCutiCalNext');
@@ -19947,13 +19945,8 @@ document.addEventListener('DOMContentLoaded', () => {
       }
       const tabConfirmBtn = document.getElementById('tabBtnCutiConfirm');
       const tabConfirmBadge = document.getElementById('cutiTabConfirmBadge');
-      if (tabConfirmBtn) {
-        tabConfirmBtn.style.display = this.canApproveCuti() ? 'inline-flex' : 'none';
-      }
-      if (tabConfirmBadge) {
-        tabConfirmBadge.textContent = String(pendingCount);
-        tabConfirmBadge.style.display = (this.canApproveCuti() && pendingCount > 0) ? 'inline-flex' : 'none';
-      }
+      if (tabConfirmBtn) tabConfirmBtn.style.display = 'none';
+      if (tabConfirmBadge) tabConfirmBadge.style.display = 'none';
 
       this.renderStatCards();
       this.updateJenisRuleBanner();
@@ -20089,9 +20082,11 @@ document.addEventListener('DOMContentLoaded', () => {
 
         dayLeaves.annual.forEach((slot) => {
           const approved = slot.status_acc === 'Disetujui Kepala Puskesmas';
-          const icon = approved ? '✓' : '⏳';
           const clsName = approved ? 'req-approved' : 'req-pending';
-          pillsHtml += `<div class="cuti-cal-pill ${clsName}" title="${escapeHtmlHelper(slot.nama)} (${escapeHtmlHelper(slot.status_acc)})">${icon} ${escapeHtmlHelper(this.formatShortCalendarName(slot.nama))}</div>`;
+          const labelTxt = approved
+            ? `✓ ${this.formatShortCalendarName(slot.nama)}`
+            : `⏳ ${this.formatShortCalendarName(slot.nama)} (Sedang Pengajuan)`;
+          pillsHtml += `<div class="cuti-cal-pill ${clsName}" title="${escapeHtmlHelper(slot.nama)} (${escapeHtmlHelper(approved ? slot.status_acc : 'Sedang Pengajuan — Belum ACC Kepala Puskesmas')})">${escapeHtmlHelper(labelTxt)}</div>`;
         });
 
         dayLeaves.sick.forEach((sk) => {
