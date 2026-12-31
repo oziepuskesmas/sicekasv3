@@ -2308,6 +2308,23 @@ document.addEventListener('DOMContentLoaded', () => {
     console.warn('Error syncing user session', err);
   }
 
+  // Collapsible SPPD Print Customizer Toggle
+  const sppdCustToolbar = document.getElementById('sppdCustomizerToolbar');
+  const sppdCustHeader = document.getElementById('sppdCustomizerToggleHeader');
+  const sppdCustToggleBtn = document.getElementById('btnToggleSppdCustomizer');
+  if (sppdCustToolbar && sppdCustHeader && sppdCustToggleBtn) {
+    const toggleCustomizer = () => {
+      const collapsed = sppdCustToolbar.classList.toggle('is-collapsed');
+      sppdCustToggleBtn.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+      sppdCustToggleBtn.textContent = collapsed ? '▾ Buka' : '▴ Tutup';
+    };
+    sppdCustHeader.addEventListener('click', (e) => {
+      if (e.target.closest('#btnToggleSppdCustomizer')) return;
+      toggleCustomizer();
+    });
+    sppdCustToggleBtn.addEventListener('click', toggleCustomizer);
+  }
+
   // Handle Logout Buttons
   const logoutButtons = document.querySelectorAll('.popover-item.logout, a.logout');
   logoutButtons.forEach(btn => {

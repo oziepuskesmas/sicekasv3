@@ -19662,3 +19662,44 @@ body.theme-light .sppd-banner-box.ok {
   color: #064e3b;
 }
 body.theme-light .sppd-banner-box.ok .sppd-banner-title { color: #047857; }
+
+/* Collapsible SPPD Customizer & Compact Workspace Layout */
+.sppd-customizer-toolbar.is-collapsed {
+  padding: 10px 14px !important;
+}
+.sppd-customizer-toolbar.is-collapsed .sppd-customizer-top {
+  margin-bottom: 0 !important;
+  padding-bottom: 0 !important;
+  border-bottom: none !important;
+}
+.sppd-customizer-toolbar.is-collapsed .sppd-customizer-grid,
+.sppd-customizer-toolbar.is-collapsed .sppd-customizer-preset-bar {
+  display: none !important;
+}
+.sppd-customizer-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 11px;
+  border-radius: 7px;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  border: 1px solid rgba(56, 189, 248, 0.4);
+  background: rgba(56, 189, 248, 0.14);
+  color: #7dd3fc;
+  transition: all 0.15s ease;
+}
+.sppd-customizer-toggle-btn:hover {
+  background: rgba(56, 189, 248, 0.24);
+  color: #e0f2fe;
+}
+body.theme-light .sppd-customizer-toggle-btn {
+  background: #eff6ff;
+  border-color: #93c5fd;
+  color: #1d4ed8;
+}
+body.theme-light .sppd-customizer-toggle-btn:hover {
+  background: #dbeafe;
+  color: #1e40af;
+}

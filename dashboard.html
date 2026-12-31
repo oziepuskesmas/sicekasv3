@@ -74,7 +74,7 @@
       }
     })();
   </script>
-  <link rel="stylesheet" href="dashboard.css?v=126">
+  <link rel="stylesheet" href="dashboard.css?v=127">
 </head>
 <body>
   <!-- Ambient Atmospheric Light Glows -->
@@ -1308,13 +1308,16 @@
               </div>
 
               <!-- Bilah Kustomisasi Tampilan Cetak Dokumen (SICEKAS Doc Customizer) -->
-              <div class="sppd-customizer-toolbar" id="sppdCustomizerToolbar">
-                <div class="sppd-customizer-top">
+              <div class="sppd-customizer-toolbar is-collapsed" id="sppdCustomizerToolbar">
+                <div class="sppd-customizer-top" id="sppdCustomizerToggleHeader" style="cursor: pointer;">
                   <div class="sppd-customizer-title">
                     <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>
                     <span>Kustomisasi Tampilan Cetak Dokumen</span>
                   </div>
-                  <span class="sppd-customizer-hint">Otomatis diterapkan saat pratinjau &amp; cetak PDF/kertas</span>
+                  <div style="display:flex;align-items:center;gap:10px;">
+                    <span class="sppd-customizer-hint">Otomatis diterapkan saat pratinjau &amp; cetak</span>
+                    <button type="button" id="btnToggleSppdCustomizer" class="sppd-customizer-toggle-btn" aria-expanded="false">▾ Buka</button>
+                  </div>
                 </div>
                 <div class="sppd-customizer-grid">
                   <!-- Toggle 1: Sembunyikan Garis Tabel -->
@@ -1390,9 +1393,9 @@
                   </div>
 
                   <!-- Tombol Reset -->
-                  <button type="button" id="btnResetSppdCustomizer" class="sppd-btn-reset-custom" title="Kembalikan format ke pengaturan standar">
+                  <button type="button" id="btnResetSppdCustomizer" class="sppd-btn-reset-custom" title="Kembalikan format teks ke pengaturan standar">
                     <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path><path d="M3 3v5h5"></path></svg>
-                    <span>Reset</span>
+                    <span>Reset Teks</span>
                   </button>
                 </div>
 
@@ -1412,7 +1415,7 @@
                     <span>🗑️</span>
                   </button>
                   <button type="button" id="btnResetSppdCustomPresetBar" class="sppd-preset-btn reset" title="Reset ke pengaturan tampilan standar default (polosan awal)">
-                    <span>↺ Reset</span>
+                    <span>↺ Reset Default</span>
                   </button>
                 </div>
               </div>
@@ -5515,6 +5518,6 @@
   </div>
 
   <script src="sppd_assets.js"></script>
-  <script src="dashboard.js?v=138"></script>
+  <script src="dashboard.js?v=139"></script>
 </body>
 </html>
