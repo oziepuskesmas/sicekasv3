@@ -486,6 +486,10 @@ async function handleApiRequest(request, env, ctx) {
     }
 
     if (pathname === '/api/seed-users' || pathname === '/api/users/sync') {
+      const authUser = await getAuthenticatedUser();
+      if (!authUser || !isSuperAdminRole(authUser)) {
+        return jsonResponse({ success: false, error: 'Akses Ditolak: Hanya Super Admin yang dapat melakukan sinkronisasi akun.' }, 403);
+      }
       const validUsernames = OFFICIAL_39_USERS.map(u => `'${u[1]}'`).join(',');
       for (const u of OFFICIAL_39_USERS) {
         await db.prepare(`
@@ -639,6 +643,10 @@ async function handleApiRequest(request, env, ctx) {
     }
 
     if (pathname === '/api/jadwal/save' && method === 'POST') {
+      const authUser = await getAuthenticatedUser();
+      if (!authUser) {
+        return jsonResponse({ success: false, error: 'Akses Ditolak: Diperlukan autentikasi login.' }, 401);
+      }
       const item = await request.json();
       
       let tanggal = item.tanggal || '';
@@ -728,6 +736,10 @@ async function handleApiRequest(request, env, ctx) {
     }
 
     if (pathname === '/api/jadwal/delete' && (method === 'DELETE' || method === 'POST')) {
+      const authUser = await getAuthenticatedUser();
+      if (!authUser) {
+        return jsonResponse({ success: false, error: 'Akses Ditolak: Diperlukan autentikasi login.' }, 401);
+      }
       const body = await request.json();
       const { id, cascade } = body;
 
@@ -854,6 +866,10 @@ async function handleApiRequest(request, env, ctx) {
     }
 
     if (pathname === '/api/collab/request' && method === 'POST') {
+      const authUser = await getAuthenticatedUser();
+      if (!authUser) {
+        return jsonResponse({ success: false, error: 'Akses Ditolak: Diperlukan autentikasi login.' }, 401);
+      }
       const body = await request.json();
       const { from_nip, from_nama, from_jabatan, from_username, tanggal, no_kegiatan, nama_kegiatan, keterangan, lokasi, recipients } = body;
 
@@ -966,6 +982,10 @@ async function handleApiRequest(request, env, ctx) {
     }
 
     if (pathname === '/api/collab/respond' && method === 'POST') {
+      const authUser = await getAuthenticatedUser();
+      if (!authUser) {
+        return jsonResponse({ success: false, error: 'Akses Ditolak: Diperlukan autentikasi login.' }, 401);
+      }
       const body = await request.json();
       const { id, status, responder_nip, responder_nama } = body;
 
@@ -1054,6 +1074,10 @@ async function handleApiRequest(request, env, ctx) {
     }
 
     if (pathname === '/api/collab/delete' && (method === 'DELETE' || method === 'POST')) {
+      const authUser = await getAuthenticatedUser();
+      if (!authUser) {
+        return jsonResponse({ success: false, error: 'Akses Ditolak: Diperlukan autentikasi login.' }, 401);
+      }
       const body = await request.json();
       const { id } = body;
       if (!id) return jsonResponse({ success: false, error: 'ID request wajib diisi.' }, 400);
@@ -1064,6 +1088,10 @@ async function handleApiRequest(request, env, ctx) {
 
     // Cleanup: Deduplicate collab requests - keep only the newest per (from_nama, to_nama, tanggal, no_kegiatan) and reset to pending
     if (pathname === '/api/collab/cleanup' && method === 'POST') {
+      const authUser = await getAuthenticatedUser();
+      if (!authUser || !isPrivilegedRole(authUser)) {
+        return jsonResponse({ success: false, error: 'Akses Ditolak: Hanya Admin yang dapat menjalankan cleanup kolaborasi.' }, 403);
+      }
       // 1. Get all collab requests
       const { results: allReqs } = await db.prepare('SELECT * FROM kolaborasi_request ORDER BY created_at DESC').all();
 
@@ -3204,6 +3232,10 @@ async function handleApiRequest(request, env, ctx) {
 
     // 2. CREATE FOLDER (/api/r2/create-folder)
     if (pathname === '/api/r2/create-folder' && method === 'POST') {
+      const authUser = await getAuthenticatedUser();
+      if (!authUser || !isPrivilegedRole(authUser)) {
+        return jsonResponse({ success: false, error: 'Akses Ditolak: Diperlukan autentikasi Admin.' }, 403);
+      }
       const bucket = env.BUCKET;
       if (!bucket) {
         return jsonResponse({ success: false, error: 'R2 Bucket tidak tersedia.' }, 503);
@@ -3211,6 +3243,9 @@ async function handleApiRequest(request, env, ctx) {
 
       const body = await request.json();
       const parentPrefix = body.parentPrefix || '';
+      if (hasTraversal(parentPrefix)) {
+        return jsonResponse({ success: false, error: 'Prefix folder tidak valid.' }, 400);
+      }
       let folderName = (body.folderName || '').trim();
 
       // Clean folder name
@@ -3240,6 +3275,10 @@ async function handleApiRequest(request, env, ctx) {
 
     // 3. UPLOAD FILE DIRECTLY TO TARGET FOLDER (/api/r2/upload)
     if (pathname === '/api/r2/upload' && method === 'POST') {
+      const authUser = await getAuthenticatedUser();
+      if (!authUser || !isPrivilegedRole(authUser)) {
+        return jsonResponse({ success: false, error: 'Akses Ditolak: Diperlukan autentikasi Admin.' }, 403);
+      }
       const bucket = env.BUCKET;
       if (!bucket) {
         return jsonResponse({ success: false, error: 'R2 Bucket tidak tersedia.' }, 503);
@@ -3342,6 +3381,10 @@ async function handleApiRequest(request, env, ctx) {
 
     // 4. MOVE / RENAME FILE (/api/r2/move)
     if (pathname === '/api/r2/move' && method === 'POST') {
+      const authUser = await getAuthenticatedUser();
+      if (!authUser || !isPrivilegedRole(authUser)) {
+        return jsonResponse({ success: false, error: 'Akses Ditolak: Diperlukan autentikasi Admin.' }, 403);
+      }
       const bucket = env.BUCKET;
       if (!bucket) return jsonResponse({ success: false, error: 'R2 Bucket tidak tersedia.' }, 503);
 
@@ -3349,8 +3392,8 @@ async function handleApiRequest(request, env, ctx) {
       const sourceKey = body.sourceKey;
       let destinationKey = body.destinationKey;
 
-      if (!sourceKey || !destinationKey) {
-        return jsonResponse({ success: false, error: 'sourceKey dan destinationKey wajib diisi.' }, 400);
+      if (!sourceKey || !destinationKey || hasTraversal(sourceKey) || hasTraversal(destinationKey)) {
+        return jsonResponse({ success: false, error: 'sourceKey dan destinationKey tidak valid.' }, 400);
       }
 
       if (sourceKey === destinationKey) {
@@ -3392,6 +3435,10 @@ async function handleApiRequest(request, env, ctx) {
 
     // 5. COPY / DUPLICATE FILE (/api/r2/copy)
     if (pathname === '/api/r2/copy' && method === 'POST') {
+      const authUser = await getAuthenticatedUser();
+      if (!authUser || !isPrivilegedRole(authUser)) {
+        return jsonResponse({ success: false, error: 'Akses Ditolak: Diperlukan autentikasi Admin.' }, 403);
+      }
       const bucket = env.BUCKET;
       if (!bucket) return jsonResponse({ success: false, error: 'R2 Bucket tidak tersedia.' }, 503);
 
@@ -3399,7 +3446,7 @@ async function handleApiRequest(request, env, ctx) {
       const sourceKey = body.sourceKey;
       let destinationKey = body.destinationKey;
 
-      if (!sourceKey) return jsonResponse({ success: false, error: 'sourceKey wajib diisi.' }, 400);
+      if (!sourceKey || hasTraversal(sourceKey) || (destinationKey && hasTraversal(destinationKey))) return jsonResponse({ success: false, error: 'Key tidak valid.' }, 400);
 
       // If no destinationKey provided, make a duplicate name (e.g. name-copy.jpg)
       if (!destinationKey) {
@@ -3443,6 +3490,10 @@ async function handleApiRequest(request, env, ctx) {
 
     // 6. RENAME FILE OR FOLDER (/api/r2/rename)
     if (pathname === '/api/r2/rename' && method === 'POST') {
+      const authUser = await getAuthenticatedUser();
+      if (!authUser || !isPrivilegedRole(authUser)) {
+        return jsonResponse({ success: false, error: 'Akses Ditolak: Diperlukan autentikasi Admin.' }, 403);
+      }
       const bucket = env.BUCKET;
       if (!bucket) return jsonResponse({ success: false, error: 'R2 Bucket tidak tersedia.' }, 503);
 
@@ -3451,8 +3502,8 @@ async function handleApiRequest(request, env, ctx) {
       let newName = (body.newName || '').trim();
       const isFolder = body.isFolder || oldKey.endsWith('/');
 
-      if (!oldKey || !newName) {
-        return jsonResponse({ success: false, error: 'oldKey dan newName wajib diisi.' }, 400);
+      if (!oldKey || !newName || hasTraversal(oldKey) || hasTraversal(newName)) {
+        return jsonResponse({ success: false, error: 'oldKey dan newName tidak valid.' }, 400);
       }
 
       newName = newName.replace(/[\\:*?"<>|]/g, '').replace(/^\/+|\/+$/g, '');
@@ -3581,6 +3632,10 @@ async function handleApiRequest(request, env, ctx) {
 
     // 8. BIDIRECTIONAL SYNC R2 TO D1 DATABASE (/api/r2/sync-d1)
     if (pathname === '/api/r2/sync-d1' && method === 'POST') {
+      const authUser = await getAuthenticatedUser();
+      if (!authUser || !isPrivilegedRole(authUser)) {
+        return jsonResponse({ success: false, error: 'Akses Ditolak: Diperlukan autentikasi Admin.' }, 403);
+      }
       const bucket = env.BUCKET;
       if (!bucket) return jsonResponse({ success: false, error: 'R2 Bucket tidak tersedia.' }, 503);
 
@@ -3641,6 +3696,10 @@ async function handleApiRequest(request, env, ctx) {
 
     // 9. R2 STORAGE STATS (/api/r2/stats)
     if (pathname === '/api/r2/stats' && method === 'GET') {
+      const authUser = await getAuthenticatedUser();
+      if (!authUser || !isPrivilegedRole(authUser)) {
+        return jsonResponse({ success: false, error: 'Akses Ditolak: Diperlukan autentikasi Admin.' }, 403);
+      }
       const bucket = env.BUCKET;
       if (!bucket) return jsonResponse({ success: false, error: 'R2 Bucket tidak tersedia.' }, 503);
 
