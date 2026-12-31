@@ -3,6 +3,8 @@
 // Database Engine: Cloudflare D1 (Serverless SQLite)
 // ============================================================================
 
+import { isSupabaseConfigured, supabaseRequest } from './_supabase.js';
+
 const jsonResponse = (data, status = 200, extraHeaders = {}) => {
   return new Response(JSON.stringify(data), {
     status,
@@ -210,6 +212,8 @@ async function handleApiRequest(request, env, ctx) {
         edge_colo: request.cf?.colo || 'CGK',
         edge_country: request.cf?.country || 'ID',
         d1_connected: true,
+        supabase_configured: isSupabaseConfigured(env),
+        supabase_url: env.SUPABASE_URL || null,
         total_registered_users: countRes?.total || 0,
         latency_ms: latency,
         timestamp: new Date().toISOString()
