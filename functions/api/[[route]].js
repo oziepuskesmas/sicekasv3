@@ -220,6 +220,7 @@ async function handleApiRequest(request, env, ctx) {
       const useSupabase = isSupabaseConfigured(env);
       let totalUsers = 0;
       let supabaseOk = false;
+      let supabaseError = null;
 
       if (useSupabase) {
         try {
@@ -227,7 +228,8 @@ async function handleApiRequest(request, env, ctx) {
           totalUsers = Array.isArray(rows) ? rows.length : 0;
           supabaseOk = true;
         } catch (sbErr) {
-          console.warn('Supabase health check error:', sbErr.message);
+          supabaseError = sbErr.message || String(sbErr);
+          console.warn('Supabase health check error:', supabaseError);
         }
       }
       if (!supabaseOk) {
@@ -247,6 +249,7 @@ async function handleApiRequest(request, env, ctx) {
         d1_connected: Boolean(db),
         supabase_configured: useSupabase,
         supabase_connected: supabaseOk,
+        supabase_error: supabaseError || undefined,
         supabase_url: env.SUPABASE_URL || null,
         total_registered_users: totalUsers,
         latency_ms: latency,

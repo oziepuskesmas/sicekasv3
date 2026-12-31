@@ -14,7 +14,7 @@ export async function supabaseRequest(env, path, options = {}) {
 
   const headers = {
     apikey: serviceKey,
-    Authorization: `Bearer ${serviceKey}`,
+    ...(serviceKey.startsWith('eyJ') ? { Authorization: `Bearer ${serviceKey}` } : {}),
     'Content-Type': 'application/json',
     ...(options.headers || {})
   };
