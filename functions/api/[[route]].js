@@ -4376,11 +4376,25 @@ async function handleApiRequest(request, env, ctx) {
 
         const newStatus = action === 'approve' ? 'Disetujui Kepala Puskesmas' : 'Ditolak';
         const nowIso = new Date().toISOString();
-        await db.prepare(`
-          UPDATE pengajuan_cuti
-          SET status_acc = ?, approved_by = ?, approved_at = ?, catatan_acc = ?, updated_at = CURRENT_TIMESTAMP
-          WHERE id = ?
-        `).bind(newStatus, actorUser.nama || actorUser.username, nowIso, String(catatan_acc || '').trim(), id).run();
+        if (isSupabaseConfigured(env)) {
+          await supabaseRequest(env, `pengajuan_cuti?id=eq.${encodeURIComponent(id)}`, {
+            method: 'PATCH',
+            body: {
+              status_acc: newStatus,
+              approved_by: actorUser.nama || actorUser.username,
+              approved_at: nowIso,
+              catatan_acc: String(catatan_acc || '').trim(),
+              updated_at: nowIso
+            }
+          }).catch(() => {});
+        }
+        if (db) {
+          await db.prepare(`
+            UPDATE pengajuan_cuti
+            SET status_acc = ?, approved_by = ?, approved_at = ?, catatan_acc = ?, updated_at = CURRENT_TIMESTAMP
+            WHERE id = ?
+          `).bind(newStatus, actorUser.nama || actorUser.username, nowIso, String(catatan_acc || '').trim(), id).run();
+        }
 
         return jsonResponse({
           success: true,
@@ -4418,7 +4432,10 @@ async function handleApiRequest(request, env, ctx) {
           }
         }
 
-        await db.prepare('DELETE FROM pengajuan_cuti WHERE id = ?').bind(id).run();
+        if (isSupabaseConfigured(env)) {
+          await supabaseRequest(env, `pengajuan_cuti?id=eq.${encodeURIComponent(id)}`, { method: 'DELETE' }).catch(() => {});
+        }
+        if (db) await db.prepare('DELETE FROM pengajuan_cuti WHERE id = ?').bind(id).run();
         return jsonResponse({ success: true, id, message: 'Pengajuan cuti berhasil dibatalkan/dihapus.' });
       } catch (err) {
         return jsonResponse({ success: false, error: err.message }, 500);
@@ -4445,15 +4462,34 @@ async function handleApiRequest(request, env, ctx) {
           ? parseInt(body.carry_over_override, 10)
           : null;
 
-        await db.prepare(`
-          INSERT INTO cuti_penyesuaian (id, tahun, username, petugas_nip, petugas_nama, terpakai_awal, carry_over_override, catatan, updated_at)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
-          ON CONFLICT(id) DO UPDATE SET
-            terpakai_awal = excluded.terpakai_awal,
-            carry_over_override = excluded.carry_over_override,
-            catatan = excluded.catatan,
-            updated_at = CURRENT_TIMESTAMP
-        `).bind(id, tahun, username, body.petugas_nip || '', body.petugas_nama || '', terpakaiAwal, carryOverride, String(body.catatan || '').trim()).run();
+        if (isSupabaseConfigured(env)) {
+          await supabaseRequest(env, 'cuti_penyesuaian?on_conflict=id', {
+            method: 'POST',
+            headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
+            body: {
+              id,
+              tahun,
+              username,
+              petugas_nip: body.petugas_nip || '',
+              petugas_nama: body.petugas_nama || '',
+              terpakai_awal: terpakaiAwal,
+              carry_over_override: carryOverride,
+              catatan: String(body.catatan || '').trim(),
+              updated_at: new Date().toISOString()
+            }
+          }).catch(() => {});
+        }
+        if (db) {
+          await db.prepare(`
+            INSERT INTO cuti_penyesuaian (id, tahun, username, petugas_nip, petugas_nama, terpakai_awal, carry_over_override, catatan, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+            ON CONFLICT(id) DO UPDATE SET
+              terpakai_awal = excluded.terpakai_awal,
+              carry_over_override = excluded.carry_over_override,
+              catatan = excluded.catatan,
+              updated_at = CURRENT_TIMESTAMP
+          `).bind(id, tahun, username, body.petugas_nip || '', body.petugas_nama || '', terpakaiAwal, carryOverride, String(body.catatan || '').trim()).run();
+        }
 
         return jsonResponse({ success: true, id });
       } catch (err) {
