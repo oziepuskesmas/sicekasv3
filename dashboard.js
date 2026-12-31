@@ -2308,6 +2308,30 @@ document.addEventListener('DOMContentLoaded', () => {
     console.warn('Error syncing user session', err);
   }
 
+  // Global Sidebar Hide/Show & Persist Collapsed/Hidden State
+  const btnSidebarHideShow = document.getElementById('btnSidebarHideShow');
+  try {
+    if (localStorage.getItem('SICEKAS_SIDEBAR_HIDDEN') === '1') {
+      document.body.classList.add('sidebar-hidden');
+    }
+    if (sidebar && localStorage.getItem('SICEKAS_SIDEBAR_COLLAPSED') === '1') {
+      sidebar.classList.add('collapsed');
+    }
+  } catch (e) {}
+  if (btnSidebarHideShow) {
+    btnSidebarHideShow.addEventListener('click', () => {
+      const hidden = document.body.classList.toggle('sidebar-hidden');
+      try { localStorage.setItem('SICEKAS_SIDEBAR_HIDDEN', hidden ? '1' : '0'); } catch (e) {}
+    });
+  }
+  if (sidebarToggle && sidebar) {
+    sidebarToggle.addEventListener('click', () => {
+      setTimeout(() => {
+        try { localStorage.setItem('SICEKAS_SIDEBAR_COLLAPSED', sidebar.classList.contains('collapsed') ? '1' : '0'); } catch (e) {}
+      }, 20);
+    });
+  }
+
   // Collapsible SPPD Print Customizer Toggle
   const sppdCustToolbar = document.getElementById('sppdCustomizerToolbar');
   const sppdCustHeader = document.getElementById('sppdCustomizerToggleHeader');

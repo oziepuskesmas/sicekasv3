@@ -74,7 +74,7 @@
       }
     })();
   </script>
-  <link rel="stylesheet" href="dashboard.css?v=127">
+  <link rel="stylesheet" href="dashboard.css?v=128">
 </head>
 <body>
   <!-- Ambient Atmospheric Light Glows -->
@@ -445,9 +445,18 @@
       <!-- Top Dashboard App Bar -->
       <header class="topbar">
         <div class="topbar-left">
-          <div class="page-title-badge" id="topbarCategory">PORTAL RESMI SICEKAS</div>
-          <h1 class="page-title" id="topbarTitle">Beranda SICEKAS</h1>
-          <p class="page-subtitle" id="topbarSubtitle">Sistem Informasi Catat Pelaporan Puskesmas Banjaran Kota</p>
+          <button type="button" class="icon-btn sidebar-hideshow-btn" id="btnSidebarHideShow" title="Sembunyikan / Tampilkan Sidebar" aria-label="Sembunyikan atau Tampilkan Sidebar">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <line x1="3" y1="6" x2="21" y2="6"></line>
+              <line x1="3" y1="12" x2="21" y2="12"></line>
+              <line x1="3" y1="18" x2="21" y2="18"></line>
+            </svg>
+          </button>
+          <div class="topbar-title-wrap">
+            <div class="page-title-badge" id="topbarCategory">PORTAL RESMI SICEKAS</div>
+            <h1 class="page-title" id="topbarTitle">Beranda SICEKAS</h1>
+            <p class="page-subtitle" id="topbarSubtitle">Sistem Informasi Catat Pelaporan Puskesmas Banjaran Kota</p>
+          </div>
         </div>
         <div class="topbar-right">
           <!-- Live Date & Clock Badge -->
@@ -5518,6 +5527,6 @@
   </div>
 
   <script src="sppd_assets.js"></script>
-  <script src="dashboard.js?v=139"></script>
+  <script src="dashboard.js?v=140"></script>
 </body>
 </html>
