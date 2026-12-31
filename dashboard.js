@@ -19726,7 +19726,7 @@ document.addEventListener('DOMContentLoaded', () => {
     },
 
     switchTab(tab) {
-      const allowed = (tab === 'list' || tab === 'rekap' || tab === 'calendar' || (tab === 'confirm' && this.canApproveCuti()));
+      const allowed = (tab === 'rekap' || tab === 'calendar' || (tab === 'list' && this.canApproveCuti()));
       const targetTab = allowed ? tab : 'calendar';
       this.activeTab = targetTab;
       const tCal = document.getElementById('tabBtnCutiCalendar');
@@ -19943,6 +19943,15 @@ document.addEventListener('DOMContentLoaded', () => {
         tabBadge.textContent = `${myPending} Belum ACC`;
         tabBadge.style.display = myPending > 0 ? 'inline-flex' : 'none';
       }
+      const tabListBtn = document.getElementById('tabBtnCutiList');
+      const panelListEl = document.getElementById('cutiPanelList');
+      const canSeeList = this.canApproveCuti();
+      if (tabListBtn) tabListBtn.style.display = canSeeList ? '' : 'none';
+      if (!canSeeList && panelListEl) panelListEl.style.display = 'none';
+      if (!canSeeList && this.activeTab === 'list') {
+        this.switchTab('calendar');
+      }
+
       const tabConfirmBtn = document.getElementById('tabBtnCutiConfirm');
       const tabConfirmBadge = document.getElementById('cutiTabConfirmBadge');
       if (tabConfirmBtn) tabConfirmBtn.style.display = 'none';
