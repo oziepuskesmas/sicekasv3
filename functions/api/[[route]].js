@@ -2526,7 +2526,10 @@ async function handleApiRequest(request, env, ctx) {
           return jsonResponse({ success: false, error: authRes.error }, 403);
         }
       }
-      await db.prepare('DELETE FROM sppd_lpt WHERE id = ?').bind(id).run();
+      if (isSupabaseConfigured(env)) {
+        await supabaseRequest(env, `sppd_lpt?id=eq.${encodeURIComponent(id)}`, { method: 'DELETE' }).catch(() => {});
+      }
+      if (db) await db.prepare('DELETE FROM sppd_lpt WHERE id = ?').bind(id).run();
       return jsonResponse({ success: true, message: 'Data SPPD berhasil dihapus.' });
     }
 
@@ -4314,33 +4317,66 @@ async function handleApiRequest(request, env, ctx) {
         // Cuti Tahunan wajib menunggu ACC Kepala Puskesmas; Cuti Sakit langsung tercatat dan tidak memotong kuota tahunan
         const statusAcc = jenisCuti === 'Cuti Tahunan' ? 'Belum ACC Kepala Puskesmas' : 'Tercatat (Cuti Sakit)';
 
-        await db.prepare(`
-          INSERT INTO pengajuan_cuti (
-            id, username, petugas_nip, petugas_nama, jabatan, golongan, status_kepegawaian, is_asn,
-            jenis_cuti, tanggal_mulai, tanggal_selesai, jumlah_hari, tahun, alasan, alamat_selama_cuti, no_hp, lampiran_url, status_acc, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
-        `).bind(
+        const cutiRecord = {
           id,
-          targetStaff.username,
-          targetStaff.nip || '-',
-          targetStaff.nama,
-          targetStaff.jabatan || '-',
-          targetStaff.golongan || 'BLUD',
-          statusKepegawaian,
-          isAsn ? 1 : 0,
-          jenisCuti,
-          tglMulai,
-          tglSelesai,
-          jumlahHari,
+          username: targetStaff.username,
+          petugas_nip: targetStaff.nip || '-',
+          petugas_nama: targetStaff.nama,
+          jabatan: targetStaff.jabatan || '-',
+          golongan: targetStaff.golongan || 'BLUD',
+          status_kepegawaian: statusKepegawaian,
+          is_asn: isAsn ? 1 : 0,
+          jenis_cuti: jenisCuti,
+          tanggal_mulai: tglMulai,
+          tanggal_selesai: tglSelesai,
+          jumlah_hari: jumlahHari,
           tahun,
-          String(item.alasan || '').trim(),
-          String(item.alamat_selama_cuti || '').trim(),
-          String(item.no_hp || '').trim(),
-          String(item.lampiran_url || '').trim(),
-          statusAcc
-        ).run();
+          alasan: String(item.alasan || '').trim(),
+          alamat_selama_cuti: String(item.alamat_selama_cuti || '').trim(),
+          no_hp: String(item.no_hp || '').trim(),
+          lampiran_url: String(item.lampiran_url || '').trim(),
+          status_acc: statusAcc,
+          updated_at: new Date().toISOString()
+        };
 
-        const created = await db.prepare('SELECT * FROM pengajuan_cuti WHERE id = ?').bind(id).first();
+        if (isSupabaseConfigured(env)) {
+          await supabaseRequest(env, 'pengajuan_cuti?on_conflict=id', {
+            method: 'POST',
+            headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
+            body: cutiRecord
+          }).catch(() => {});
+        }
+
+        let created = cutiRecord;
+        if (db) {
+          await db.prepare(`
+            INSERT INTO pengajuan_cuti (
+              id, username, petugas_nip, petugas_nama, jabatan, golongan, status_kepegawaian, is_asn,
+              jenis_cuti, tanggal_mulai, tanggal_selesai, jumlah_hari, tahun, alasan, alamat_selama_cuti, no_hp, lampiran_url, status_acc, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+          `).bind(
+            cutiRecord.id,
+            cutiRecord.username,
+            cutiRecord.petugas_nip,
+            cutiRecord.petugas_nama,
+            cutiRecord.jabatan,
+            cutiRecord.golongan,
+            cutiRecord.status_kepegawaian,
+            cutiRecord.is_asn,
+            cutiRecord.jenis_cuti,
+            cutiRecord.tanggal_mulai,
+            cutiRecord.tanggal_selesai,
+            cutiRecord.jumlah_hari,
+            cutiRecord.tahun,
+            cutiRecord.alasan,
+            cutiRecord.alamat_selama_cuti,
+            cutiRecord.no_hp,
+            cutiRecord.lampiran_url,
+            cutiRecord.status_acc
+          ).run();
+
+          created = (await db.prepare('SELECT * FROM pengajuan_cuti WHERE id = ?').bind(id).first()) || cutiRecord;
+        }
         return jsonResponse({
           success: true,
           id,
