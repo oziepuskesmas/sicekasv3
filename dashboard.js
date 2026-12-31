@@ -2341,7 +2341,10 @@ document.addEventListener('DOMContentLoaded', () => {
       backdrop = document.createElement('div');
       backdrop.id = 'cutiFormBackdrop';
       backdrop.className = 'cuti-form-backdrop';
-      document.body.appendChild(backdrop);
+    }
+    const formCard = cutiWorkspaceGrid.querySelector('.cuti-form-panel-card');
+    if (formCard && backdrop.parentNode !== cutiWorkspaceGrid) {
+      cutiWorkspaceGrid.insertBefore(backdrop, formCard);
     }
     const setCutiModalOpen = (open) => {
       cutiWorkspaceGrid.classList.toggle('cuti-form-collapsed', !open);

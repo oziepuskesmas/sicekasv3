@@ -19882,9 +19882,14 @@ body.sidebar-hidden .main-content {
   max-height: calc(100vh - 48px) !important;
   overflow-y: auto !important;
   z-index: 1200 !important;
-  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.65) !important;
-  border: 1px solid rgba(45, 212, 191, 0.4) !important;
+  background: #0f172a !important;
+  filter: none !important;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.72) !important;
+  border: 1px solid rgba(45, 212, 191, 0.45) !important;
   animation: cutiPopupIn 0.16s ease-out;
+}
+body.theme-light #viewPengajuanCuti .cuti-workspace-grid:not(.cuti-form-collapsed) .cuti-form-panel-card {
+  background: #ffffff !important;
 }
 @keyframes cutiPopupIn {
   from { opacity: 0; transform: translate(-50%, -48%) scale(0.97); }
