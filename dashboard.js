@@ -2332,6 +2332,79 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
+  // Indonesian Date Display Overlay (dd MMMM yyyy) with click-anywhere showPicker()
+  (() => {
+    const ID_MONTHS = [
+      'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
+      'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'
+    ];
+    const fmtIdDate = (iso) => {
+      if (!iso || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) return '';
+      const [y, m, d] = iso.split('-').map(Number);
+      const mName = ID_MONTHS[m - 1] || '';
+      return mName ? `${String(d).padStart(2, '0')} ${mName} ${y}` : iso;
+    };
+    const enhanceDateInput = (inputEl) => {
+      if (!inputEl || inputEl.dataset.idDateEnhanced === '1') return;
+      inputEl.dataset.idDateEnhanced = '1';
+
+      const wrap = document.createElement('div');
+      wrap.className = 'id-date-display-wrap';
+      inputEl.parentNode.insertBefore(wrap, inputEl);
+      wrap.appendChild(inputEl);
+
+      const label = document.createElement('span');
+      label.className = 'id-date-display-label';
+      wrap.appendChild(label);
+
+      const sync = () => {
+        const val = inputEl.value || '';
+        const text = fmtIdDate(val);
+        if (text) {
+          label.textContent = text;
+          label.classList.remove('is-placeholder');
+        } else {
+          label.textContent = 'Pilih tanggal...';
+          label.classList.add('is-placeholder');
+        }
+      };
+
+      const openPicker = () => {
+        try {
+          if (typeof inputEl.showPicker === 'function') inputEl.showPicker();
+          else inputEl.focus();
+        } catch (err) {
+          inputEl.focus();
+        }
+      };
+
+      wrap.addEventListener('click', (e) => {
+        if (e.target !== inputEl) openPicker();
+      });
+      inputEl.addEventListener('click', openPicker);
+      inputEl.addEventListener('change', sync);
+      inputEl.addEventListener('input', sync);
+
+      // Keep label synced when value is updated programmatically
+      const desc = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+      if (desc && desc.get && desc.set) {
+        Object.defineProperty(inputEl, 'value', {
+          get() { return desc.get.call(this); },
+          set(v) {
+            desc.set.call(this, v);
+            sync();
+          },
+          configurable: true
+        });
+      }
+      sync();
+    };
+
+    ['cutiInputTglMulai', 'cutiInputTglSelesai', 'sppdInputTglBerangkat', 'sppdInputTglKembali'].forEach((id) => {
+      enhanceDateInput(document.getElementById(id));
+    });
+  })();
+
   // Pengajuan Cuti Modal Popup Form (+ Ajukan Cuti / Tutup / Backdrop / Escape)
   const cutiWorkspaceGrid = document.getElementById('cutiWorkspaceGrid');
   const btnOpenCutiFormToggle = document.getElementById('btnOpenCutiFormToggle');
